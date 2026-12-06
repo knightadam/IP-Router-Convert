@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "ip-route-converter",
+  "name": "ip-router-convert",
   "main": "src/worker.js",
   "compatibility_date": "2025-01-01",
   "assets": {
