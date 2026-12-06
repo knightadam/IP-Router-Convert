@@ -1,0 +1,5 @@
+# 三选一，本地开发时复制本文件为 .dev.vars
+# 1) 明文
+APP_PASSWORD=换成你的密码
+# 2) 哈希（npm run hash -- "你的密码" 生成，可安全提交）
+# APP_PASSWORD_HASH=pbkdf2:100000:xxxxxxxx:yyyyyyyy

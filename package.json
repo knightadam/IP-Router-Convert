@@ -1,0 +1,17 @@
+{
+  "name": "ip-route-converter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IP 路由表格式转换器：纯 IP / ip:port / ip:port#地区 互转，导出 txt · json · yaml · js",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/",
+    "hash": "node scripts/hash-password.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "wrangler": "^4.171.0"
+  }
+}

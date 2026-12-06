@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ip-route-converter",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+
+  // 访问密码：三种方式任选一种，最终都以环境变量的形式注入 env。
+  //   1) 加密变量（线上推荐）：npx wrangler secret put APP_PASSWORD
+  //   2) 明文变量：取消下面 APP_PASSWORD 那行的注释（值会进仓库，仅自用图方便时用）
+  //   3) 哈希变量（可安全提交）：npm run hash -- "你的密码"，把输出填进 APP_PASSWORD_HASH
+  // 同时配置时以 APP_PASSWORD_HASH 为准；改了任何一种，旧会话都会立即失效。
+  "vars": {
+    // "APP_PASSWORD": "你的密码",
+    // "APP_PASSWORD_HASH": "pbkdf2:100000:xxxxxxxx:yyyyyyyy"
+  },
+
+  "observability": { "enabled": true }
+}

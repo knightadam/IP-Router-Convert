@@ -1,0 +1,17 @@
+node_modules/
+.wrangler/
+.dry-run/
+.verify/
+dist/
+*.log
+
+# 本地密钥与凭据（绝不要提交）
+.dev.vars
+.env
+.env.*
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

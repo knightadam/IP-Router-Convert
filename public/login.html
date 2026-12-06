@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>登录 · IP 路由转换</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script>
+  (function () {
+    try {
+      var t = window.localStorage.getItem("ip-router-theme");
+      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+    } catch (err) { /* 隐私模式：沿用默认深色 */ }
+  })();
+</script>
+</head>
+<body class="auth-page">
+
+<main class="auth">
+  <div class="auth-card">
+    <p class="auth-brand">IP 路由转换</p>
+    <h1 class="auth-title">需要访问密码</h1>
+    <p class="auth-desc">此页面由服务端校验密码，密码不会出现在前端代码里。验证通过后会跳转到转换器。</p>
+
+    <p id="authError" class="auth-error" role="alert" hidden>密码不正确，请重试。</p>
+
+    <form class="auth-form" method="POST" action="/__auth">
+      <label class="control-label" for="password">密码</label>
+      <input id="password" class="text-input" name="password" type="password"
+             required autofocus spellcheck="false" autocomplete="current-password"
+             aria-describedby="authHint">
+      <button class="btn btn-primary auth-submit" type="submit">继续</button>
+    </form>
+
+    <p id="authHint" class="auth-foot">忘记密码请查看服务端的访问口令配置，页面不会保存或回显密码。</p>
+  </div>
+</main>
+
+<script>
+  (function () {
+    if (!/(?:^|[?&])e=1(?:&|$)/.test(window.location.search)) return;
+    var box = document.getElementById("authError");
+    var input = document.getElementById("password");
+    if (box) box.hidden = false;
+    if (input) {
+      input.focus();
+      try { input.select(); } catch (err) { /* 某些浏览器不允许 select */ }
+    }
+  })();
+</script>
+</body>
+</html>
