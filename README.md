@@ -1,10 +1,10 @@
 # IP 路由转换
 
 纯前端 IP 路由表格式转换器：把「IP / `IP:PORT` / `IP:PORT#地区`」三种写法互转，
-其中 IP 处也可以填 domain、DOMAIN 或域名，
+其中 IP 处也可以填域名（大小写均可，支持 `*.example.com` 通配），
 并导出为 **txt · json · yaml · js** 四种文件，支持**扁平列表**与**按地区分组**两种视图。
 除了纯列表，还能直接产出 **Clash 规则**与 **v2ray / Xray 路由规则**。
-零依赖、零构建、零后端，可离线使用，并可直接部署到 **Cloudflare Workers**（静态资源）。
+前端零依赖、零构建，可离线使用，并可直接部署到 **Cloudflare Workers**（静态资源 + 鉴权 Worker）。
 
 ## 快速开始
 
@@ -13,7 +13,9 @@
 | 直接打开 | 双击 `public/index.html`——只给本机自己看，**不经过密码门禁** |
 | 本地预览 | `npm install` → 把 `.dev.vars.example` 复制成 `.dev.vars` 并填密码 → `npm run dev`（http://localhost:8787） |
 | 部署 | `npx wrangler login` → `npx wrangler secret put APP_PASSWORD` → `npm run deploy` |
-| 测试 | `npm test`（含鉴权 Worker 的 12 项测试） |
+| 测试 | `npm test`（110 项：核心 65 · 界面 27 · 鉴权 Worker 18） |
+
+## 界面
 
 主界面默认使用浅色主题，顶栏可切换深色，登录页沿用已保存的选择。宽度达到 1024 像素时，输入和输出并排显示，窄屏按操作顺序纵向排列。点击“载入示例”即可查看解析统计和输出预览。低频的去重、排序与格式设置收在“高级选项”中，选择 Clash、v2ray 或 JS 输出时会自动展开对应设置。
 
@@ -32,6 +34,7 @@ example.com:443#美国
 
 - 域名按 RFC-1123 校验（字母/数字/连字符/点，单段 ≤63、总长 ≤253），允许单标签（`localhost`）与前导通配符（`*.example.com`）。
 - 纯数字点串（`1.2.3`、`999.1.1.1`）按**残缺 IP** 报错，不会被当成域名放行。
+- 端口需为 1–65535 的整数；冒号后为空（`1.2.3.4:`）、不是数字（`1.2.3.4:https`）或超出范围（`1.2.3.4:99999`）都会报错。
 - 条目之间用**换行或英文逗号**分隔，两者可混用（`1.1.1.1,example.com:80` 与逐行写法等价）；连续逗号、首尾逗号会被忽略。
 - 全角逗号 `，` 不作分隔符，会按非法条目报出。
 - 空行自动跳过，不计入统计。
@@ -79,7 +82,7 @@ example.com:443#美国
 
 | 格式 | 扁平列表 | 按地区分组 |
 | --- | --- | --- |
-| txt | 每行一条，行语法可选 `IP` / `IP:PORT` / `IP:PORT#地区` | 每组前加 `# 地区` 标题，可再导入 |
+| txt | 每行一条，行语法可选 `IP` / `IP:PORT` / `IP:PORT#地区` / 逗号结尾换行 / 单行逗号分隔 / `TYPE,IP` / `TYPE,IP,ACTION` | 每组前加 `# 地区` 标题，可再导入 |
 | json | `[{ "host": "example.com", "port": 443, "region": "香港", "kind": "domain" }]` | `{ "香港": [...] }` |
 | yaml | `- host: 1.2.3.4` 加 `  kind: ip` 序列 | `香港:` 下挂 `- host: ...` |
 | js | `export default [...]` / `module.exports = [...]` / `const ipRoutes = [...]` | 同上，值为分组对象 |
@@ -87,6 +90,10 @@ example.com:443#美国
 每条记录统一用 `host` 字段，并带 `kind`（`ip` / `domain`），便于分流时把 IP 规则与域名规则分开。
 缺失的字段会被省略（没有端口就不输出 `port`，没有地区就不输出 `region`）。
 分组视图里无地区的条目归入 `未分组`，重新导入时会还原为「无地区」。
+
+预览区上方显示当前文件名，可「复制」或「下载」。文件名随输出目标与视图变化：纯列表是 `ip-routes-flat.txt`、`ip-routes-grouped.json`，Clash 与 v2ray 是 `ip-rules-clash-flat.yaml`、`ip-rules-v2ray-flat.json`。
+
+「高级选项」里的「含文件头注释」控制是否输出首行 `# ip-routes: …`；JSON 不支持注释，选 JSON 时该开关不可用。
 
 ## 输出目标（路由规则）
 
@@ -109,7 +116,7 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 - 「域名匹配」可选 `DOMAIN`（精确）/ `DOMAIN-SUFFIX`（子域）/ `DOMAIN-KEYWORD`（关键字）。
 - `*.example.com` 一律按 `DOMAIN-SUFFIX` 输出并去掉 `*.` 前缀。
 - 「no-resolve」给 IP 规则追加第 4 列，跳过 DNS 解析。
-- 文件格式选 yaml 时输出 `rules:` 块，可直接粘进 Clash 配置。
+- 文件格式选 JSON、YAML 或 JS 时，规则包在 `rules` 块里，可直接粘进 Clash 配置。
 
 **v2ray / Xray** 输出 `RuleObject`（`type: field` + `domain`/`ip` + `outboundTag`）：
 
@@ -141,16 +148,16 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 | 哈希变量（可安全提交） | `npm run hash -- "你的密码"` 生成，填进 `vars.APP_PASSWORD_HASH` | 只提交 PBKDF2-SHA256 哈希，泄露也拿不到原密码 |
 
 - 同时配置时**以 `APP_PASSWORD_HASH` 为准**，明文会被忽略。
-- 支持两种哈希格式：`pbkdf2:<迭代数>:<salt base64url>:<hash base64url>`（默认 10 万次迭代）与 `sha256:<64 位十六进制>`。
+- 支持两种哈希格式：`pbkdf2:<迭代数>:<salt base64url>:<hash base64url>`（`npm run hash` 默认 10 万次迭代，Worker 接受 1000–1000000）与 `sha256:<64 位十六进制>`。
 - 改任何一种配置，旧会话立即失效。
 - 三者都没有时**失败关闭**（整站 500 并提示怎么配）。
 
 其余行为：
 
-- 未登录访问任何路径 → 302 到 `/login`，只有登录页与它的样式表公开。
-- 提交正确密码 → 发放 `HttpOnly; SameSite=Lax; Max-Age=7d` 的会话 Cookie，值是「过期时间 + HMAC-SHA256 签名」，无状态、无需 KV。
+- 未登录访问其余路径 → 302 到 `/login`；公开的只有登录页、它的样式表，以及 `/favicon.svg`、`/favicon.ico`、`/robots.txt`。
+- 提交正确密码 → 发放 `HttpOnly; SameSite=Lax; Max-Age=7d` 的会话 Cookie（https 下额外带 `Secure`），值是「过期时间 + HMAC-SHA256 签名」，无状态、无需 KV。
 - 篡改过期时间、伪造签名、用旧密码签发的会话一律无效；**改密码会让所有旧会话立即失效**。
-- 顶栏「锁定」按钮指向 `/__logout`，清 Cookie 回到登录页。
+- 顶栏「锁定」按钮指向 `/__logout`，清 Cookie 回到登录页；本地直接打开（`file://`）时没有服务端会话，该按钮不显示。
 - 环境里没有 `APP_PASSWORD` 时**失败关闭**（整站 500 并提示怎么配），不会裸奔。
 
 密码校验是定长比较（不逐字符短路），避免时间差泄漏。
@@ -167,7 +174,7 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 npm install
 npx wrangler login                        # 首次
 npx wrangler secret put APP_PASSWORD      # 设置访问密码（必做）
-npm run deploy                            # 发布到 https://ip-route-converter.<你的子域>.workers.dev
+npm run deploy                            # 发布到 https://ip-router-convert.<你的子域>.workers.dev
 ```
 
 本地开发：
@@ -186,6 +193,7 @@ public/
   style.css     转换器和登录页共用的响应式布局与浅色、深色主题
   app.js        交互逻辑
   core.js       解析 + 序列化核心（window.IPRouter，可被 CommonJS 复用）
+  favicon.svg   站点图标
 src/
   worker.js     鉴权 Worker（密码校验、会话 Cookie、静态资源放行）
 test/
@@ -220,8 +228,10 @@ IPRouter.serialize(result, {
 // policy:     策略词 / outboundTag，默认 "DIRECT" (clash / v2ray)
 // noResolve:  布尔，Clash IP 规则追加 no-resolve  (仅 clash)
 // jsStyle:    "esm" | "cjs" | "var"              (仅 js)
+// header:     布尔，是否输出文件头注释，默认 true（JSON 始终没有）
+// action:     policy 的别名，两者给一个即可
 
-IPRouter.dedupe(entries, mode)      // mode: "off" | "host" | "full" -> { entries, removed }
+IPRouter.dedupe(entries, mode)      // mode: "off" | "host" | "host_port" | "full" -> { entries, removed }
 IPRouter.sortEntries(entries, mode) // mode: "off" | "host_asc" | "host_desc" | "region" -> entries
 IPRouter.DEDUPE / IPRouter.SORT     // 上述模式的常量
 ```

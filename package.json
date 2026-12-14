@@ -2,7 +2,7 @@
   "name": "ip-route-converter",
   "version": "1.0.0",
   "private": true,
-  "description": "IP 路由表格式转换器：纯 IP / ip:port / ip:port#地区 互转，导出 txt · json · yaml · js",
+  "description": "IP 路由表格式转换器：IP / IP:PORT / IP:PORT#地区 互转（IP 处也可填域名），导出 txt · json · yaml · js，可生成 Clash 与 v2ray 路由规则",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
