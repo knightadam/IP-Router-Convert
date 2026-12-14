@@ -8,12 +8,12 @@
 
 ## 快速开始
 
-| 方式 | 命令 |
-| --- | --- |
-| 直接打开 | 双击 `public/index.html`——只给本机自己看，**不经过密码门禁** |
-| 本地预览 | `npm install` → 把 `.dev.vars.example` 复制成 `.dev.vars` 并填密码 → `npm run dev`（http://localhost:8787） |
-| 部署 | `npx wrangler login` → `npx wrangler secret put APP_PASSWORD` → `npm run deploy` |
-| 测试 | `npm test`（110 项：核心 65 · 界面 27 · 鉴权 Worker 18） |
+| 方式 | 说明 | 详细步骤 |
+| --- | --- | --- |
+| 直接打开 | 双击 `public/index.html`——只给本机自己看，**不经过密码门禁** | — |
+| 本地预览 | 填好密码后在 http://localhost:8787 打开 | [本地开发](#本地开发) |
+| 部署 | 发布到 Cloudflare Workers | [部署到 Cloudflare Workers](#部署到-cloudflare-workers) |
+| 测试 | `npm test`，共 110 项（核心 65 · 界面 27 · 鉴权 Worker 18） | — |
 
 ## 界面
 
@@ -158,7 +158,6 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 - 提交正确密码 → 发放 `HttpOnly; SameSite=Lax; Max-Age=7d` 的会话 Cookie（https 下额外带 `Secure`），值是「过期时间 + HMAC-SHA256 签名」，无状态、无需 KV。
 - 篡改过期时间、伪造签名、用旧密码签发的会话一律无效；**改密码会让所有旧会话立即失效**。
 - 顶栏「锁定」按钮指向 `/__logout`，清 Cookie 回到登录页；本地直接打开（`file://`）时没有服务端会话，该按钮不显示。
-- 环境里没有 `APP_PASSWORD` 时**失败关闭**（整站 500 并提示怎么配），不会裸奔。
 
 密码校验是定长比较（不逐字符短路），避免时间差泄漏。
 
@@ -170,14 +169,21 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 `public/` 通过 `env.ASSETS` 绑定发布。鉴权必须在 Worker 里做，所以只能用 wrangler 部署，
 在 Dashboard 里单独上传 `public/` 不会带上这层保护。
 
+部署和本地开发都要先安装依赖：
+
 ```bash
 npm install
+```
+
+部署上线：
+
+```bash
 npx wrangler login                        # 首次
 npx wrangler secret put APP_PASSWORD      # 设置访问密码（必做）
 npm run deploy                            # 发布到 https://ip-router-convert.<你的子域>.workers.dev
 ```
 
-本地开发：
+### 本地开发
 
 ```bash
 cp .dev.vars.example .dev.vars   # 填入 APP_PASSWORD
