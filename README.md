@@ -225,7 +225,7 @@ IPRouter.serialize(result, {
 //           | "comma_line" | "comma_inline" | "typed" | "typed_action"   (仅 target=plain)
 // typeToken:  "auto" | "DOMAIN" | "IP"           (仅 plain 的 typed 布局)
 // domainMatch:"exact" | "suffix" | "keyword"     (clash / v2ray)
-// policy:     策略词 / outboundTag，默认 "DIRECT" (clash / v2ray)
+// policy:     策略词 / outboundTag / ACTION，默认 "DIRECT" (clash / v2ray / plain 的 typed_action)
 // noResolve:  布尔，Clash IP 规则追加 no-resolve  (仅 clash)
 // jsStyle:    "esm" | "cjs" | "var"              (仅 js)
 // header:     布尔，是否输出文件头注释，默认 true（JSON 始终没有）
