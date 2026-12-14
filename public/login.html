@@ -1,20 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f8f8">
 <meta name="robots" content="noindex">
 <title>登录 · IP 路由转换</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <script>
   (function () {
+    var theme = "light";
     try {
-      var t = window.localStorage.getItem("ip-router-theme");
-      if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-    } catch (err) { /* 隐私模式：沿用默认深色 */ }
+      var storedTheme = window.localStorage.getItem("ip-router-theme");
+      if (storedTheme === "light" || storedTheme === "dark") theme = storedTheme;
+    } catch (err) { /* 隐私模式：沿用默认浅色 */ }
+    document.documentElement.setAttribute("data-theme", theme);
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute("content", theme === "dark" ? "#090a0c" : "#f7f8f8");
   })();
 </script>
 </head>
@@ -22,21 +26,27 @@
 
 <main class="auth">
   <div class="auth-card">
-    <p class="auth-brand">IP 路由转换</p>
-    <h1 class="auth-title">需要访问密码</h1>
-    <p class="auth-desc">此页面由服务端校验密码，密码不会出现在前端代码里。验证通过后会跳转到转换器。</p>
-
-    <p id="authError" class="auth-error" role="alert" hidden>密码不正确，请重试。</p>
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <path d="M7 11h14m-4-4 4 4-4 4M25 21H11m4-4-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-name">IP 路由转换</span>
+    </div>
+    <div>
+      <h1 class="auth-title">输入访问密码</h1>
+      <p class="auth-desc">服务器验证通过后，即可进入转换器。</p>
+    </div>
 
     <form class="auth-form" method="POST" action="/__auth">
-      <label class="control-label" for="password">密码</label>
+      <label class="control-label" for="password">访问密码</label>
       <input id="password" class="text-input" name="password" type="password"
              required autofocus spellcheck="false" autocomplete="current-password"
              aria-describedby="authHint">
-      <button class="btn btn-primary auth-submit" type="submit">继续</button>
+      <p id="authError" class="auth-error" role="alert" hidden>密码不正确，请重新输入。</p>
+      <button class="btn btn-primary auth-submit" type="submit">进入转换器</button>
     </form>
 
-    <p id="authHint" class="auth-foot">忘记密码请查看服务端的访问口令配置，页面不会保存或回显密码。</p>
+    <p id="authHint" class="auth-foot">忘记密码时，请联系管理员或检查服务端的访问口令配置。</p>
   </div>
 </main>
 
@@ -47,6 +57,13 @@
     var input = document.getElementById("password");
     if (box) box.hidden = false;
     if (input) {
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "authError authHint");
+      input.addEventListener("input", function () {
+        if (box) box.hidden = true;
+        input.removeAttribute("aria-invalid");
+        input.setAttribute("aria-describedby", "authHint");
+      }, { once: true });
       input.focus();
       try { input.select(); } catch (err) { /* 某些浏览器不允许 select */ }
     }

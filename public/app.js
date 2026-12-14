@@ -25,6 +25,15 @@
   ].join("\n");
 
   var core = window.IPRouter;
+  // 本地文件没有服务端会话，锁定链接只适用于在线部署。
+  byId("lockBtn").hidden = window.location.protocol === "file:";
+
+  if (!core || typeof core.parse !== "function" || typeof core.serialize !== "function") {
+    var banner = document.getElementById("errorsEmpty");
+    banner.className = "errors-empty is-error";
+    banner.textContent = "无法解析，请检查 core.js 是否与 index.html 在同一目录。";
+    return;
+  }
 
   var TARGET = core.TARGET || { PLAIN: "plain", CLASH: "clash", V2RAY: "v2ray" };
   var DOMAIN_MATCH = core.DOMAIN_MATCH || { EXACT: "exact", SUFFIX: "suffix", KEYWORD: "keyword" };
@@ -61,13 +70,6 @@
     return document.getElementById(id);
   }
 
-  function debounce(fn, ms) {
-    return function () {
-      window.clearTimeout(debounceTimer);
-      debounceTimer = window.setTimeout(fn, ms);
-    };
-  }
-
   /* ---------------- 主题 ---------------- */
 
   function readTheme() {
@@ -88,13 +90,13 @@
   }
 
   function applyTheme(theme) {
-    var dark = theme !== "light";
+    var dark = theme === "dark";
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
     el.themeLabel.textContent = dark ? "浅色模式" : "深色模式";
     el.themeToggle.setAttribute("aria-label", dark ? "切换到浅色模式" : "切换到深色模式");
     // 让浏览器自带的界面（地址栏等）跟随主题，避免亮色外壳包住深色页面
     var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#000000" : "#ffffff");
+    if (meta) meta.setAttribute("content", dark ? "#090a0c" : "#f7f8f8");
   }
 
   /* ---------------- 轻提示 ---------------- */
@@ -119,6 +121,7 @@
     el.statRegions.textContent = String(stats.regions);
     el.statInvalid.textContent = String(stats.invalid);
     el.statInvalidCell.classList.toggle("is-alert", stats.invalid > 0);
+    el.clearInput.disabled = !el.input.value;
   }
 
   function renderErrors() {
@@ -126,6 +129,12 @@
     var hasErrors = errors.length > 0;
 
     el.errorsEmpty.hidden = hasErrors;
+    el.errorsEmpty.classList.toggle("is-success", state.entries.length > 0 && !hasErrors);
+    if (state.entries.length) {
+      el.errorsEmpty.textContent = "已解析 " + state.entries.length + " 条";
+    } else {
+      el.errorsEmpty.textContent = el.input.value.trim() ? "未找到地址" : "等待输入";
+    }
     el.errorsPanel.hidden = !hasErrors;
     el.errorsCount.textContent = String(errors.length);
 
@@ -207,8 +216,8 @@
     el.preview.hidden = !hasContent;
     el.previewEmpty.hidden = hasContent;
     el.fileName.textContent = core.fileNameFor(state.format, state.view, state.target);
-    el.copyBtn.disabled = !hasContent;
-    el.downloadBtn.disabled = !hasContent;
+    el.copyBtn.disabled = el.downloadBtn.disabled = !hasContent || debounceTimer !== null;
+    if (!hasContent) renderEmptyPreview();
 
     if (removed > 0) {
       el.dedupeHint.textContent =
@@ -218,6 +227,24 @@
       el.dedupeHint.textContent = "";
       el.dedupeHint.hidden = true;
     }
+  }
+
+  function renderEmptyPreview() {
+    if (state.entries.length) {
+      el.previewTitle.textContent = "预览生成失败";
+      el.previewDesc.textContent = "请检查输入内容和输出设置。";
+    } else if (state.errors.length) {
+      el.previewTitle.textContent = "没有有效地址";
+      el.previewDesc.textContent = "请根据输入列表下方的提示修正无效条目。";
+    } else {
+      el.previewTitle.textContent = "输出预览";
+      el.previewDesc.textContent = "粘贴列表或点击“载入示例”，即可查看转换结果。";
+    }
+  }
+
+  function showControl(field, visible) {
+    field.disabled = !visible;
+    field.closest(".control").hidden = !visible;
   }
 
   function syncControls() {
@@ -239,7 +266,8 @@
     var isClash = state.target === TARGET.CLASH;
     var isV2ray = state.target === TARGET.V2RAY;
     // clash / v2ray 的结构化输出不分地区，视图对它们没有效果
-    var viewIgnored = !isPlain && state.format !== "txt";
+    var isText = state.format === "txt";
+    var viewIgnored = !isPlain && !isText;
     var typedSyntax = state.syntax === "typed" || state.syntax === "typed_action";
 
     el.syntaxSelect.value = state.syntax;
@@ -251,24 +279,33 @@
     el.headerToggle.checked = state.header;
     el.noResolveToggle.checked = state.noResolve;
 
-    el.syntaxSelect.disabled = !isPlain || state.format !== "txt";
-    el.typeTokenSelect.disabled = !(isPlain && typedSyntax);
-    el.jsStyleSelect.disabled = state.format !== "js";
-    el.domainMatchSelect.disabled = isPlain;
-    el.policyInput.disabled = isPlain;
-    el.noResolveToggle.disabled = !isClash;
-    el.headerHint.hidden = state.format !== "json";
+    showControl(el.syntaxSelect, isPlain && isText);
+    showControl(el.typeTokenSelect, isPlain && isText && typedSyntax);
+    showControl(el.jsStyleSelect, state.format === "js");
+    showControl(el.domainMatchSelect, !isPlain);
+    var hasAction = isPlain && isText && state.syntax === "typed_action";
+    showControl(el.policyInput, isClash || (isV2ray && !isText) || hasAction);
+    el.policyLabel.textContent = isClash ? "策略（第 3 列）" : isV2ray ? "出站标签 outboundTag" : "动作 ACTION";
+    showControl(el.noResolveToggle, isClash);
+    el.headerToggle.disabled = state.format === "json";
+    el.headerToggle.closest("label").hidden = el.headerToggle.disabled;
+    el.headerHint.hidden = !el.headerToggle.disabled;
 
+    el.viewGroup.closest(".control").hidden = viewIgnored;
     for (var v = 0; v < el.viewButtons.length; v++) el.viewButtons[v].disabled = viewIgnored;
 
     var dropHint = "";
     if (isClash) {
-      dropHint = "当前目标只输出 host：端口与地区不写入 Clash 规则，IP 条目按 /32 输出。";
+      dropHint = "Clash 规则不含端口和地区，IPv4 地址按 /32 输出。";
     } else if (isV2ray) {
-      dropHint = "当前目标只输出 host：端口与地区不写入 v2ray 规则。";
-    } else if (HOST_ONLY_SYNTAX.indexOf(state.syntax) >= 0) {
-      dropHint = "当前行语法只输出 host：端口与地区不写入结果。";
+      dropHint = isText ? "v2ray 文本只列出 IP 和域名匹配项，不含端口、地区和出站标签。" :
+        "v2ray 规则不含端口和地区。";
+    } else if (isText && HOST_ONLY_SYNTAX.indexOf(state.syntax) >= 0) {
+      dropHint = "当前行语法不含端口和地区。";
+    } else if (isText && state.syntax === "ip_port") {
+      dropHint = "当前行语法不含地区。";
     }
+    if (dropHint && isText && state.view === "grouped") dropHint += "地区保留在分组标题中。";
     el.dropHint.textContent = dropHint;
     el.dropHint.hidden = dropHint === "";
   }
@@ -276,6 +313,8 @@
   /* ---------------- 解析 ---------------- */
 
   function reparse() {
+    window.clearTimeout(debounceTimer);
+    debounceTimer = null;
     var result;
     try {
       result = core.parse(el.input.value);
@@ -381,6 +420,10 @@
           if (state[key] === value) return;
 
           state[key] = value;
+          // Reveal the options introduced by a rule target or JS output.
+          if ((key === "target" && value !== TARGET.PLAIN) || (key === "format" && value === "js")) {
+            el.advancedOptions.open = true;
+          }
           syncControls();
           renderPreview();
         });
@@ -389,7 +432,13 @@
   }
 
   function bind() {
-    el.input.addEventListener("input", debounce(reparse, DEBOUNCE_MS));
+    el.input.addEventListener("input", function () {
+      // 等待本轮解析时，避免复制或下载上一轮结果。
+      el.clearInput.disabled = !el.input.value;
+      el.copyBtn.disabled = el.downloadBtn.disabled = true;
+      window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(reparse, DEBOUNCE_MS);
+    });
 
     el.loadExample.addEventListener("click", function () {
       el.input.value = EXAMPLE_TEXT;
@@ -490,33 +539,27 @@
     el.sortSelect = byId("sortSelect");
     el.dedupeHint = byId("dedupeHint");
     el.policyInput = byId("policyInput");
+    el.policyLabel = byId("policyLabel");
     el.noResolveToggle = byId("noResolveToggle");
     el.headerToggle = byId("headerToggle");
     el.headerHint = byId("headerHint");
     el.dropHint = byId("dropHint");
+    el.viewGroup = byId("viewGroup");
+    el.advancedOptions = document.querySelector(".advanced-options");
     el.viewButtons = document.querySelectorAll('[data-group="view"] button[data-value]');
     el.fileName = byId("fileName");
     el.preview = byId("preview");
     el.previewEmpty = byId("previewEmpty");
+    el.previewTitle = byId("previewTitle");
+    el.previewDesc = byId("previewDesc");
     el.copyBtn = byId("copyBtn");
     el.downloadBtn = byId("downloadBtn");
     el.toast = byId("toast");
 
-    applyTheme(readTheme() || "dark");
+    applyTheme(readTheme() || "light");
     bind();
     syncControls();
-    renderStats();
-    renderErrors();
-    renderPreview();
-  }
-
-  if (!core || typeof core.parse !== "function" || typeof core.serialize !== "function") {
-    var banner = document.getElementById("errorsEmpty");
-    if (banner) {
-      banner.className = "errors-empty is-error";
-      banner.textContent = "核心脚本 core.js 未能加载，页面无法解析数据。请确认 core.js 与 index.html 在同一目录。";
-    }
-    return;
+    reparse();
   }
 
   init();

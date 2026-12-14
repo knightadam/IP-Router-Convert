@@ -16,8 +16,8 @@ const sandbox = vm.createContext({});
 vm.runInContext(coreSource, sandbox);
 const core = sandbox.IPRouter;
 
-function boot() {
-  const dom = new JSDOM(html, { runScripts: "outside-only", url: "https://example.com/" });
+function boot(url = "https://example.com/") {
+  const dom = new JSDOM(html, { runScripts: "outside-only", url });
   const { window } = dom;
   window.eval(coreSource);
   window.eval(appSource);
@@ -38,11 +38,14 @@ async function type(page, text) {
 
 test("初始态：空预览、按钮禁用、统计归零", () => {
   const page = boot();
+  assert.equal(page.$("lockBtn").hidden, false);
   assert.deepEqual(page.stat(), ["0", "0", "0", "0", "0", "0"]);
   assert.equal(page.$("preview").textContent, "");
   assert.equal(page.$("copyBtn").disabled, true);
   assert.equal(page.$("downloadBtn").disabled, true);
   assert.equal(page.$("previewEmpty").hidden, false);
+  assert.equal(page.$("errorsEmpty").textContent, "等待输入");
+  assert.equal(page.$("clearInput").disabled, true);
   assert.equal(page.$("fileName").textContent, "ip-routes-flat.txt");
   assert.equal(page.$("syntaxSelect").disabled, false);
   assert.equal(page.$("jsStyleSelect").disabled, true);
@@ -56,7 +59,26 @@ test("载入示例：统计与预览正确", () => {
   assert.equal(page.$("downloadBtn").disabled, false);
   assert.match(page.$("preview").textContent, /^# ip-routes: 扁平列表 · 共 6 条\n/);
   assert.equal(page.$("errorsEmpty").hidden, false);
+  assert.equal(page.$("errorsEmpty").textContent, "已解析 6 条");
   assert.equal(page.$("errorsPanel").hidden, true);
+});
+
+test("替换输入时暂时停用导出，全部无效时提示修正错误", async () => {
+  const page = boot();
+  page.click("#loadExample");
+  const pending = type(page, "999.1.1.1");
+  page.click('[data-group="format"] button[data-value="json"]');
+  assert.equal(page.$("copyBtn").disabled, true);
+  assert.equal(page.$("downloadBtn").disabled, true);
+  await pending;
+  assert.equal(page.$("preview").hidden, true);
+  assert.equal(page.$("previewTitle").textContent, "没有有效地址");
+  assert.equal(page.$("errorsPanel").open, true);
+  await type(page, "example.com");
+  assert.equal(page.$("copyBtn").disabled, false);
+  assert.equal(page.$("downloadBtn").disabled, false);
+  assert.equal(page.$("errorsPanel").hidden, true);
+  assert.equal(page.$("previewEmpty").hidden, true);
 });
 
 test("8 种格式 x 视图组合与 core 输出一致且非空", async () => {
@@ -180,14 +202,57 @@ test("清空输入回到空状态并禁用按钮", async () => {
 test("主题切换写入 localStorage 并更新文案", () => {
   const page = boot();
   const root = page.doc.documentElement;
-  assert.equal(root.getAttribute("data-theme"), "dark");
-  page.click("#themeToggle");
   assert.equal(root.getAttribute("data-theme"), "light");
-  assert.equal(page.window.localStorage.getItem("ip-router-theme"), "light");
-  assert.equal(page.$("themeLabel").textContent, "深色模式");
   page.click("#themeToggle");
   assert.equal(root.getAttribute("data-theme"), "dark");
   assert.equal(page.window.localStorage.getItem("ip-router-theme"), "dark");
+  assert.equal(page.$("themeLabel").textContent, "浅色模式");
+  assert.equal(page.doc.querySelector('meta[name="theme-color"]').content, "#090a0c");
+  page.click("#themeToggle");
+  assert.equal(root.getAttribute("data-theme"), "light");
+  assert.equal(page.window.localStorage.getItem("ip-router-theme"), "light");
+  assert.equal(page.doc.querySelector('meta[name="theme-color"]').content, "#f7f8f8");
+});
+
+test("登录页恢复深色主题，重新输入时移除上次的错误提示", () => {
+  const dom = new JSDOM(read("login.html"), { runScripts: "outside-only", url: "https://example.com/login?e=1" });
+  const { window } = dom;
+  const doc = window.document;
+  window.localStorage.setItem("ip-router-theme", "dark");
+  for (const script of doc.scripts) window.eval(script.textContent);
+  assert.equal(doc.documentElement.dataset.theme, "dark");
+  assert.equal(doc.querySelector('meta[name="theme-color"]').content, "#090a0c");
+  const input = doc.getElementById("password");
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.equal(doc.getElementById("authError").hidden, false);
+  input.dispatchEvent(new window.Event("input"));
+  assert.equal(input.hasAttribute("aria-invalid"), false);
+  assert.equal(doc.getElementById("authError").hidden, true);
+  dom.window.close();
+});
+
+test("仅显示当前目标和文件格式可用的设置，切回 TXT 时保留设置", () => {
+  const page = boot();
+  const visible = (id) => !page.$(id).closest("[hidden]");
+  const syntax = page.$("syntaxSelect");
+  syntax.value = "typed_action";
+  syntax.dispatchEvent(new page.window.Event("change"));
+  assert.equal(visible("typeTokenSelect"), true);
+  assert.equal(visible("policyInput"), true);
+  page.click('[data-group="format"] button[data-value="json"]');
+  for (const id of ["syntaxSelect", "typeTokenSelect", "headerToggle", "policyInput", "dropHint"]) {
+    assert.equal(visible(id), false, id);
+  }
+  page.click('[data-group="target"] button[data-value="v2ray"]');
+  assert.equal(visible("policyInput"), true);
+  assert.equal(visible("viewGroup"), false);
+  page.click('[data-group="format"] button[data-value="txt"]');
+  assert.equal(visible("policyInput"), false);
+  assert.equal(visible("viewGroup"), true);
+  page.click('[data-group="target"] button[data-value="plain"]');
+  assert.equal(visible("headerToggle"), true);
+  assert.equal(visible("typeTokenSelect"), true);
+  assert.equal(syntax.value, "typed_action");
 });
 
 test("逗号分隔的单行输入在界面中直接生效", async () => {
@@ -393,6 +458,17 @@ test("去重 + 排序 + Clash 目标三者叠加", async () => {
     "# ip-routes: 扁平列表 · 共 3 条\nIP-CIDR,9.0.0.1/32,DIRECT\nIP-CIDR,10.0.0.1/32,DIRECT\nDOMAIN,example.com,DIRECT\n"
   );
   assert.match(page.$("dedupeHint").textContent, /已去重 2 条，实际输出 3 条（原始 5 条）/);
+});
+
+test("本地文件不显示会话锁定入口，禁用存储时仍可切换主题和转换", () => {
+  const page = boot(new URL("index.html", dir).href);
+  assert.equal(page.$("lockBtn").hidden, true);
+  assert.equal(page.doc.documentElement.dataset.theme, "light");
+  page.click("#themeToggle");
+  assert.equal(page.doc.documentElement.dataset.theme, "dark");
+  page.click("#loadExample");
+  assert.equal(page.$("downloadBtn").disabled, false);
+  page.dom.window.close();
 });
 
 test("页面不含外部资源与 ES module（离线 / file:// 可用）", () => {

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#000000">
-<meta name="description" content="IP / IP:PORT / IP:PORT#地区 互转；IP 处也可填 domain / DOMAIN / 域名，导出 txt · json · yaml · js，可转为 Clash / v2ray 路由规则。纯前端，离线可用。">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f8f8">
+<meta name="description" content="离线校验 IPv4 和域名列表，按需去重、排序和分组，生成纯列表、Clash 或 v2ray 规则，支持 TXT、JSON、YAML 和 JS。">
 <title>IP 路由转换</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -14,7 +14,9 @@
     try {
       var t = window.localStorage.getItem("ip-router-theme");
       if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-    } catch (err) { /* 隐私模式：沿用默认深色 */ }
+    } catch (err) { /* 隐私模式：沿用默认浅色 */ }
+    var themeColor = document.querySelector('meta[name="theme-color"]');
+    if (themeColor) themeColor.setAttribute("content", document.documentElement.getAttribute("data-theme") === "dark" ? "#090a0c" : "#f7f8f8");
   })();
 </script>
 </head>
@@ -24,94 +26,101 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M7 11h14m-4-4 4 4-4 4M25 21H11m4-4-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
         <h1 class="brand-name">IP 路由转换</h1>
       </div>
       <div class="topbar-actions">
-        <button id="themeToggle" class="btn btn-ghost theme-toggle" type="button" aria-label="切换到浅色模式">
-          <svg class="icon icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
-            <circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        <button id="themeToggle" class="btn btn-ghost theme-toggle" type="button" aria-label="切换到深色模式">
+          <svg class="icon icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="4.1" fill="none" stroke="currentColor" stroke-width="1.5"/>
             <path d="M12 2.6v2.3M12 19.1v2.3M2.6 12h2.3M19.1 12h2.3M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"
-                  fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                  fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
           </svg>
-          <svg class="icon icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+          <svg class="icon icon-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
             <path d="M20.1 14.3A8.4 8.4 0 1 1 9.7 3.9a6.9 6.9 0 0 0 10.4 10.4Z"
-                  fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                  fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
           </svg>
-          <span id="themeLabel" class="theme-label">浅色模式</span>
+          <span id="themeLabel" class="theme-label">深色模式</span>
         </button>
-        <a class="btn btn-ghost lock-btn" href="/__logout" aria-label="锁定：退出当前会话并返回登录页">锁定</a>
+        <a id="lockBtn" class="btn btn-ghost" hidden href="/__logout" aria-label="锁定：退出当前会话并返回登录页">锁定</a>
       </div>
     </div>
   </header>
 
   <main class="layout">
 
-    <p class="page-desc">IP / IP:PORT / IP:PORT#地区 互转 · IP 处也可填 domain / DOMAIN / 域名 · 导出 txt · json · yaml · js · 可转为 Clash / v2ray 规则</p>
+    <section class="page-intro" aria-labelledby="pageTitle">
+      <h2 id="pageTitle" class="page-title">整理 IP 与域名，生成路由规则</h2>
+      <p class="page-desc">在本地校验列表，按需去重、排序，导出纯列表、Clash 或 v2ray 规则。</p>
+    </section>
 
     <section class="card" aria-labelledby="inputTitle">
       <div class="card-head">
-        <h2 id="inputTitle" class="card-title">输入</h2>
+        <h2 id="inputTitle" class="card-title">输入列表</h2>
         <div class="card-actions">
           <button id="loadExample" class="btn btn-sm" type="button">载入示例</button>
-          <button id="clearInput" class="btn btn-sm btn-ghost" type="button">清空</button>
+          <button id="clearInput" class="btn btn-sm btn-ghost" type="button" disabled>清空</button>
         </div>
       </div>
 
       <div class="card-body">
         <div class="field">
-          <label class="field-label" for="input">粘贴路由数据，每行一条，或用英文逗号分隔（空行会被忽略）</label>
-          <textarea id="input" class="input-area" rows="10" spellcheck="false" autocomplete="off"
+          <label class="field-label" for="input">粘贴 IPv4 或域名，每行一条或用英文逗号分隔</label>
+          <textarea id="input" autocapitalize="off" autocorrect="off" class="input-area" rows="10" spellcheck="false" autocomplete="off"
             aria-describedby="inputHint"
             placeholder="# 中国香港&#10;203.0.113.10:8443&#10;203.0.113.11&#10;198.51.100.7:443#日本&#10;&#10;# 美国&#10;192.0.2.20:2053&#10;example.com:443&#10;*.cdn.example.com#美国西部"></textarea>
+          <p id="inputHint" class="hint">可在地址后添加 <code>:端口</code> 和 <code>#地区</code>。单独一行的 <code># 地区</code> 适用于后续条目。域名支持大小写和 <code>*.example.com</code>，空行自动忽略。</p>
         </div>
-        <p id="inputHint" class="hint">
-          支持 <code>IP</code>、<code>IP:PORT</code>、<code>IP:PORT#地区</code>；其中 IP 也可以是 domain、DOMAIN 或域名（如 <code>example.com</code>、<code>EXAMPLE.COM</code>、<code>*.example.com</code>）；条目之间可用换行或英文逗号分隔；以 <code>#</code> 开头的条目作为地区分段标题，作用于其后的条目。
-        </p>
 
-        <section class="stats" aria-label="解析统计">
-          <div class="stat">
-            <span class="stat-value" id="statTotal">0</span>
-            <span class="stat-label">总条数</span>
+        <section aria-labelledby="statsTitle">
+          <div class="stats-head">
+            <h3 id="statsTitle" class="control-section-title">解析统计</h3>
+            <div id="errorsEmpty" class="errors-empty" role="status">等待输入</div>
           </div>
-          <div class="stat">
-            <span class="stat-value" id="statDomain">0</span>
-            <span class="stat-label">域名</span>
-          </div>
-          <div class="stat">
-            <span class="stat-value" id="statPort">0</span>
-            <span class="stat-label">含端口</span>
-          </div>
-          <div class="stat">
-            <span class="stat-value" id="statRegion">0</span>
-            <span class="stat-label">含地区</span>
-          </div>
-          <div class="stat">
-            <span class="stat-value" id="statRegions">0</span>
-            <span class="stat-label">地区数</span>
-          </div>
-          <div class="stat" id="statInvalidCell">
-            <span class="stat-value" id="statInvalid">0</span>
-            <span class="stat-label">无效行</span>
+          <div class="stats">
+            <div class="stat">
+              <span class="stat-value" id="statTotal">0</span>
+              <span class="stat-label">总条数</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value" id="statDomain">0</span>
+              <span class="stat-label">域名</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value" id="statPort">0</span>
+              <span class="stat-label">含端口</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value" id="statRegion">0</span>
+              <span class="stat-label">含地区</span>
+            </div>
+            <div class="stat">
+              <span class="stat-value" id="statRegions">0</span>
+              <span class="stat-label">地区数</span>
+            </div>
+            <div class="stat" id="statInvalidCell">
+              <span class="stat-value" id="statInvalid">0</span>
+              <span class="stat-label">无效条目</span>
+            </div>
           </div>
         </section>
 
-        <div class="errors">
-          <div id="errorsEmpty" class="errors-empty">全部解析成功</div>
-          <details id="errorsPanel" class="errors-panel" hidden>
-            <summary class="errors-summary">无效行 <span class="badge" id="errorsCount">0</span></summary>
-            <ul id="errorsList" class="errors-list"></ul>
-          </details>
-        </div>
+        <details id="errorsPanel" class="errors-panel" hidden>
+          <summary class="errors-summary">已跳过 <span aria-live="polite" id="errorsCount">0</span> 条无效记录</summary>
+          <ul id="errorsList" class="errors-list" tabindex="0" aria-label="无效条目详情"></ul>
+        </details>
       </div>
     </section>
 
     <section class="card" aria-labelledby="outputTitle">
       <div class="card-head">
-        <h2 id="outputTitle" class="card-title">输出</h2>
+        <h2 id="outputTitle" class="card-title">转换与导出</h2>
       </div>
 
       <div class="card-body">
-        <div class="controls">
+        <div class="controls controls-primary">
           <div class="control">
             <span class="control-label" id="targetLabel">输出目标</span>
             <div class="segmented" role="group" aria-labelledby="targetLabel" data-group="target">
@@ -124,29 +133,37 @@
           <div class="control">
             <span class="control-label" id="formatLabel">文件格式</span>
             <div class="segmented" role="group" aria-labelledby="formatLabel" data-group="format">
-              <button type="button" data-value="txt">txt</button>
-              <button type="button" data-value="json">json</button>
-              <button type="button" data-value="yaml">yaml</button>
-              <button type="button" data-value="js">js</button>
+              <button type="button" data-value="txt">TXT</button>
+              <button type="button" data-value="json">JSON</button>
+              <button type="button" data-value="yaml">YAML</button>
+              <button type="button" data-value="js">JS</button>
             </div>
           </div>
 
           <div class="control">
-            <span class="control-label" id="viewLabel">视图</span>
+            <span class="control-label" id="viewLabel">地区视图</span>
             <div class="segmented" role="group" aria-labelledby="viewLabel" data-group="view" id="viewGroup">
               <button type="button" data-value="flat">扁平</button>
               <button type="button" data-value="grouped">分组</button>
             </div>
           </div>
+        </div>
 
+        <details class="advanced-options">
+          <summary class="advanced-summary">
+            <span>高级选项</span>
+            <span class="advanced-summary-note">去重、排序与输出语法</span>
+          </summary>
+          <div class="advanced-body">
+            <div class="controls controls-advanced">
           <div class="control">
-            <label class="control-label" for="dedupeSelect">去重</label>
+            <label class="control-label" for="dedupeSelect">去重方式</label>
             <div class="select-wrap">
               <select id="dedupeSelect">
                 <option value="off">关闭</option>
-                <option value="host">按 host（忽略端口与地区）</option>
-                <option value="host_port">按 host + 端口（忽略地区/备注）</option>
-                <option value="full">按完整记录（host+端口+地区）</option>
+                <option value="host">按地址</option>
+                <option value="host_port">按地址和端口</option>
+                <option value="full">按地址、端口和地区</option>
               </select>
             </div>
           </div>
@@ -156,9 +173,9 @@
             <div class="select-wrap">
               <select id="sortSelect">
                 <option value="off">保持原顺序</option>
-                <option value="host_asc">host 升序（IP 按数值）</option>
-                <option value="host_desc">host 降序</option>
-                <option value="region">按地区，再按 host</option>
+                <option value="host_asc">地址升序</option>
+                <option value="host_desc">地址降序</option>
+                <option value="region">先按地区，再按地址</option>
               </select>
             </div>
           </div>
@@ -178,7 +195,7 @@
             </div>
           </div>
 
-          <div class="control">
+          <div class="control" hidden>
             <label class="control-label" for="typeTokenSelect">类型词</label>
             <div class="select-wrap">
               <select id="typeTokenSelect" disabled>
@@ -189,7 +206,7 @@
             </div>
           </div>
 
-          <div class="control">
+          <div class="control" hidden>
             <label class="control-label" for="jsStyleSelect">JS 风格</label>
             <div class="select-wrap">
               <select id="jsStyleSelect" disabled>
@@ -200,7 +217,7 @@
             </div>
           </div>
 
-          <div class="control">
+          <div class="control" hidden>
             <label class="control-label" for="domainMatchSelect">域名匹配</label>
             <div class="select-wrap">
               <select id="domainMatchSelect" disabled>
@@ -211,50 +228,54 @@
             </div>
           </div>
 
-          <div class="control">
-            <label class="control-label" for="policyInput">策略 / 出站</label>
+          <div class="control" hidden>
+            <label id="policyLabel" class="control-label" for="policyInput">策略</label>
             <input id="policyInput" class="text-input" type="text" value="DIRECT" spellcheck="false" autocomplete="off"
-                   disabled aria-describedby="policyHint"
-                   placeholder="如 DIRECT / PROXY（Clash 的 POLICY 或 v2ray 的 outboundTag）">
-            <span id="policyHint" class="hint-inline">Clash 写入规则第 3 列；v2ray 写入 outboundTag；英文逗号会被自动清除。</span>
+                   disabled aria-describedby="policyHint" placeholder="DIRECT">
+            <span id="policyHint" class="hint-inline">输出时自动移除英文逗号</span>
           </div>
 
-          <div class="control">
-            <span class="control-label">no-resolve</span>
-            <label class="checkbox">
+          <div class="control control-check" hidden>
+            <label class="checkbox" title="在 Clash 的 IP 规则第 4 列添加 no-resolve">
               <input type="checkbox" id="noResolveToggle" disabled>
               <span>IP 规则加 no-resolve</span>
-              <span id="noResolveHint" class="hint-inline">（第 4 列，仅 Clash）</span>
             </label>
           </div>
 
-          <div class="control">
-            <span class="control-label">选项</span>
+          <div class="header-option">
             <label class="checkbox">
               <input type="checkbox" id="headerToggle" checked>
               <span>含文件头注释</span>
-              <span id="headerHint" class="hint-inline" hidden>（JSON 不支持注释）</span>
             </label>
+            <span id="headerHint" class="hint-inline" hidden>JSON 不支持注释</span>
           </div>
-        </div>
+            </div>
+          </div>
+        </details>
 
         <p id="dedupeHint" class="hint" hidden></p>
-        <p id="dropHint" class="hint hint-warn" hidden></p>
+        <p id="dropHint" class="hint hint-info" hidden></p>
 
         <div class="preview-block">
           <div class="preview-head">
             <span class="filename" id="fileName" title="文件名">ip-routes-flat.txt</span>
             <div class="preview-actions">
-              <button id="copyBtn" class="btn btn-sm" type="button" aria-label="复制预览内容">复制</button>
-              <button id="downloadBtn" class="btn btn-sm btn-primary" type="button" aria-label="下载预览内容">下载</button>
+              <button id="copyBtn" class="btn btn-sm" type="button" aria-label="复制预览内容" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2"/></svg>
+                复制
+              </button>
+              <button id="downloadBtn" class="btn btn-sm btn-primary" type="button" aria-label="下载预览内容" disabled>
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+                下载
+              </button>
             </div>
           </div>
 
           <div class="preview-wrap">
-            <pre id="preview" class="preview" tabindex="0" aria-label="转换结果预览"></pre>
-            <div id="previewEmpty" class="preview-empty">
-              <p class="preview-empty-title">还没有可预览的内容</p>
-              <p class="preview-empty-desc">粘贴 IP 或域名列表，或点击「载入示例」快速开始。解析成功后这里会实时显示转换结果。</p>
+            <pre id="preview" class="preview" tabindex="0" aria-label="转换结果预览" hidden></pre>
+            <div id="previewEmpty" class="preview-empty" role="status">
+              <p class="preview-empty-title" id="previewTitle">输出预览</p>
+              <p class="preview-empty-desc" id="previewDesc">粘贴列表或点击“载入示例”，即可查看转换结果。</p>
             </div>
           </div>
         </div>
