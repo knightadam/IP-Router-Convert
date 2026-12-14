@@ -1,6 +1,6 @@
 /**
  * 鉴权 Worker：静态资源在 ASSETS 里，本脚本是唯一的入口。
- * 密码只存在 Cloudflare Secret（APP_PASSWORD），不会进入任何前端文件。
+ * 密码与会话签名密钥只存在服务端环境变量，不会进入任何前端文件。
  * 校验通过后发放 HttpOnly Cookie，值为「过期时间 + HMAC 签名」，无状态、无需存储。
  */
 
@@ -25,9 +25,10 @@ export default {
     const secret = env || {};
     const password = secret.APP_PASSWORD || "";
     const hashSpec = secret.APP_PASSWORD_HASH || "";
+    const sessionSecret = secret.SESSION_SECRET || "";
 
     // 未配置密码时失败关闭：宁可全站不可用，也不能裸奔
-    if (!password && !hashSpec) return missingSecret();
+    if ((!password && !hashSpec) || !sessionSecret) return missingSecret();
 
     if (url.pathname === "/__auth") {
       if (request.method !== "POST") return redirect("/login", 303);
@@ -35,7 +36,7 @@ export default {
       if (!(await verifyPassword(submitted, password, hashSpec))) return redirect("/login?e=1", 303);
 
       const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS;
-      const token = await sign(sessionKey(password, hashSpec), exp);
+      const token = await sign(sessionKey(sessionSecret, password, hashSpec), exp);
       const cookie = [
         COOKIE_NAME + "=" + exp + "." + token,
         "Path=/",
@@ -59,7 +60,7 @@ export default {
 
     if (PUBLIC_PATHS.has(url.pathname)) return env.ASSETS.fetch(request);
 
-    if (await isAuthenticated(request, sessionKey(password, hashSpec))) return env.ASSETS.fetch(request);
+    if (await isAuthenticated(request, sessionKey(sessionSecret, password, hashSpec))) return env.ASSETS.fetch(request);
 
     return redirect("/login", 302);
   },
@@ -77,8 +78,9 @@ function redirect(location, status, extraHeaders) {
 }
 
 // 会话签名用的密钥：换了任何一种密码配置，旧会话都应立即失效
-function sessionKey(password, hashSpec) {
-  return hashSpec ? "hash:" + hashSpec : "plain:" + password;
+function sessionKey(sessionSecret, password, hashSpec) {
+  const passwordVersion = hashSpec ? "hash:" + hashSpec : "plain:" + password;
+  return sessionSecret + "|" + passwordVersion;
 }
 
 // 支持三种配置：APP_PASSWORD（明文，Secret 或 vars）与 APP_PASSWORD_HASH（哈希，可安全提交）
@@ -216,12 +218,12 @@ function missingSecret() {
     "h1{font-size:16px;margin:0 0 12px}code{background:#111;border:1px solid #262626;border-radius:4px;padding:1px 5px}" +
     "p{margin:8px 0;color:#a1a1a1}</style></head><body><div class=\"card\">" +
     "<h1>尚未配置访问密码</h1>" +
-    "<p>这个站点由鉴权 Worker 保护，但环境里没有 <code>APP_PASSWORD</code>，因此已失败关闭（全站不可访问）。</p>" +
-    "<p>任选一种设置方式：</p>" +
+    "<p>这个站点由鉴权 Worker 保护，但没有配置有效的密码（<code>APP_PASSWORD</code> 或 <code>APP_PASSWORD_HASH</code>）和独立的 <code>SESSION_SECRET</code>，因此已失败关闭（全站不可访问）。</p>" +
+    "<p>配置任意一种密码，再单独配置会话密钥：</p>" +
     "<p>① 环境变量（加密）：<code>npx wrangler secret put APP_PASSWORD</code><br>" +
     "② 环境变量（明文，写在 wrangler.jsonc 的 vars 里）：<code>APP_PASSWORD</code><br>" +
     "③ 环境变量（哈希，可安全提交）：<code>APP_PASSWORD_HASH</code>，用 <code>npm run hash -- \"你的密码\"</code> 生成</p>" +
-    "<p>本地开发把它们写进 <code>.dev.vars</code>。</p>" +
+    "<p>本地开发把它们写进 <code>.dev.vars</code>；可用 <code>npm run session-secret</code> 生成随机会话密钥。</p>" +
     "</div></body></html>";
   return new Response(html, {
     status: 500,

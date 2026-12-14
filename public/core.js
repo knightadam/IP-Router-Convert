@@ -65,7 +65,7 @@
     var parts = s.split(".");
     if (parts.length !== 4) return false;
     for (var i = 0; i < 4; i++) {
-      if (!/^\d{1,3}$/.test(parts[i])) return false;
+      if (!/^(0|[1-9]\d{0,2})$/.test(parts[i])) return false;
       if (Number(parts[i]) > 255) return false;
     }
     return true;
@@ -384,7 +384,8 @@
   function payloadOf(entries, view) {
     if (view !== VIEW.GROUPED) return entries.map(toRecord);
     var groups = groupByRegion(entries);
-    var obj = {};
+    // 地区名来自用户输入，不能让 __proto__ / constructor 等键改变对象行为。
+    var obj = Object.create(null);
     for (var i = 0; i < groups.length; i++) {
       obj[groups[i].label] = groups[i].entries.map(toRecord);
     }

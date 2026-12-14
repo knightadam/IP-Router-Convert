@@ -8,7 +8,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "test": "node --test test/",
-    "hash": "node scripts/hash-password.mjs"
+    "hash": "node scripts/hash-password.mjs",
+    "session-secret": "node scripts/generate-session-secret.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.0.1",

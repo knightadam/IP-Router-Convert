@@ -33,7 +33,7 @@ example.com:443#美国
 ```
 
 - 域名按 RFC-1123 校验（字母/数字/连字符/点，单段 ≤63、总长 ≤253），允许单标签（`localhost`）与前导通配符（`*.example.com`）。
-- 纯数字点串（`1.2.3`、`999.1.1.1`）按**残缺 IP** 报错，不会被当成域名放行。
+- 纯数字点串（`1.2.3`、`999.1.1.1`）按**残缺 IP** 报错，不会被当成域名放行；IPv4 每段也不允许前导零（例如 `001.2.3.4`）。
 - 端口需为 1–65535 的整数；冒号后为空（`1.2.3.4:`）、不是数字（`1.2.3.4:https`）或超出范围（`1.2.3.4:99999`）都会报错。
 - 条目之间用**换行或英文逗号**分隔，两者可混用（`1.1.1.1,example.com:80` 与逐行写法等价）；连续逗号、首尾逗号会被忽略。
 - 全角逗号 `，` 不作分隔符，会按非法条目报出。
@@ -139,7 +139,7 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 
 ## 访问密码（服务端校验）
 
-线上站点由 `src/worker.js` 统一鉴权，**密码不进入任何前端文件**。三种配置方式任选一种，都是 Cloudflare 的「环境变量」：
+线上站点由 `src/worker.js` 统一鉴权，**密码和会话签名密钥不进入任何前端文件**。密码配置任选一种；此外，必须单独设置会话密钥：
 
 | 方式 | 怎么配 | 特点 |
 | --- | --- | --- |
@@ -148,9 +148,11 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 | 哈希变量（可安全提交） | `npm run hash -- "你的密码"` 生成，填进 `vars.APP_PASSWORD_HASH` | 只提交 PBKDF2-SHA256 哈希，泄露也拿不到原密码 |
 
 - 同时配置时**以 `APP_PASSWORD_HASH` 为准**，明文会被忽略。
+- 会话签名使用独立的 `SESSION_SECRET`；公开的密码哈希不能用来伪造会话。
+- 运行 `npm run session-secret` 生成随机会话密钥。生产环境通过 `npx wrangler secret put SESSION_SECRET` 保存；本地开发将其填入 `.dev.vars`。不要把真实密钥提交到仓库。
 - 支持两种哈希格式：`pbkdf2:<迭代数>:<salt base64url>:<hash base64url>`（`npm run hash` 默认 10 万次迭代，Worker 接受 1000–1000000）与 `sha256:<64 位十六进制>`。
-- 改任何一种配置，旧会话立即失效。
-- 三者都没有时**失败关闭**（整站 500 并提示怎么配）。
+- 修改当前生效的密码配置或更换 `SESSION_SECRET`，旧会话立即失效；忘记会话密钥时重新生成并替换即可，用户需要重新登录。
+- 未配置密码（明文或哈希）或未配置 `SESSION_SECRET` 时**失败关闭**（整站 500 并提示怎么配）。
 
 其余行为：
 
@@ -180,13 +182,16 @@ npm install
 ```bash
 npx wrangler login                        # 首次
 npx wrangler secret put APP_PASSWORD      # 设置访问密码（必做）
+npm run session-secret                    # 生成随机会话签名密钥
+npx wrangler secret put SESSION_SECRET    # 粘贴上一步输出（必做）
 npm run deploy                            # 发布到 https://ip-router-convert.<你的子域>.workers.dev
 ```
 
 ### 本地开发
 
 ```bash
-cp .dev.vars.example .dev.vars   # 填入 APP_PASSWORD
+cp .dev.vars.example .dev.vars   # 填入 APP_PASSWORD 与 SESSION_SECRET
+npm run session-secret           # 生成 SESSION_SECRET 并填入 .dev.vars
 npm run dev                      # http://localhost:8787
 ```
 
@@ -208,6 +213,7 @@ test/
   worker.test.mjs   鉴权 Worker 测试
 scripts/
   hash-password.mjs 生成 APP_PASSWORD_HASH（npm run hash -- "密码"）
+  generate-session-secret.mjs 生成 SESSION_SECRET（npm run session-secret）
 .dev.vars.example 本地开发用的环境变量样例
 wrangler.jsonc  Worker + 静态资源配置
 ```

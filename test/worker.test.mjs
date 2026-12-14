@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import worker from "../src/worker.js";
 
 const PASSWORD = "s3cret-pass";
+const SESSION_SECRET = "test-session-secret-".repeat(3);
 const BASE = "https://example.com";
 
 function makeEnv(password) {
   return {
     APP_PASSWORD: password === undefined ? PASSWORD : password,
+    SESSION_SECRET,
     ASSETS: {
       async fetch(request) {
         return new Response("asset:" + new URL(request.url).pathname, { status: 200 });
@@ -33,10 +35,10 @@ function sessionCookie(res) {
   return (res.headers.get("set-cookie") || "").split(";")[0];
 }
 
-async function signFor(password, exp) {
+async function signFor(sessionSecret, passwordVersion, exp) {
   const key = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(password),
+    new TextEncoder().encode(sessionSecret + "|" + passwordVersion),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]
@@ -54,6 +56,7 @@ async function signFor(password, exp) {
 function envWith(overrides) {
   return Object.assign(
     {
+      SESSION_SECRET,
       ASSETS: {
         async fetch(request) {
           return new Response("asset:" + new URL(request.url).pathname, { status: 200 });
@@ -82,10 +85,18 @@ async function pbkdf2Spec(password, iterations) {
 }
 
 test("未配置 APP_PASSWORD 时失败关闭（500）", async () => {
-  const res = await worker.fetch(get("/"), { ASSETS: makeEnv().ASSETS });
+  const res = await worker.fetch(get("/"), { SESSION_SECRET, ASSETS: makeEnv().ASSETS });
   assert.equal(res.status, 500);
   assert.match(res.headers.get("content-type"), /text\/html/);
   assert.match(await res.text(), /APP_PASSWORD/);
+});
+
+test("未配置 SESSION_SECRET 时失败关闭（500）", async () => {
+  const env = makeEnv();
+  delete env.SESSION_SECRET;
+  const res = await worker.fetch(get("/"), env);
+  assert.equal(res.status, 500);
+  assert.match(await res.text(), /SESSION_SECRET/);
 });
 
 test("未登录访问受保护路径一律 302 到 /login", async () => {
@@ -170,10 +181,10 @@ test("篡改过期时间、伪造签名、换密码签发的 cookie 全部无效
   assert.equal((await worker.fetch(get("/", { cookie: forged }), env)).status, 302);
 
   const expiredExp = Math.floor(Date.now() / 1000) - 10;
-  const expired = "ip_routes_session=" + expiredExp + "." + (await signFor(PASSWORD, expiredExp));
+  const expired = "ip_routes_session=" + expiredExp + "." + (await signFor(SESSION_SECRET, "plain:" + PASSWORD, expiredExp));
   assert.equal((await worker.fetch(get("/", { cookie: expired }), env)).status, 302);
 
-  const otherKey = "ip_routes_session=" + exp + "." + (await signFor("other-password", Number(exp)));
+  const otherKey = "ip_routes_session=" + exp + "." + (await signFor(SESSION_SECRET, "plain:other-password", Number(exp)));
   assert.equal((await worker.fetch(get("/", { cookie: otherKey }), env)).status, 302);
 
   assert.equal((await worker.fetch(get("/", { cookie: "garbage" }), env)).status, 302);
@@ -194,6 +205,20 @@ test("改密码后旧会话立即失效", async () => {
   assert.equal(res.status, 302);
 });
 
+test("更换 SESSION_SECRET 后旧会话立即失效", async () => {
+  const env = makeEnv();
+  const oldCookie = sessionCookie(await postAuth(PASSWORD, env));
+  const rotated = Object.assign({}, env, { SESSION_SECRET: "rotated-session-secret-".repeat(3) });
+  assert.equal((await worker.fetch(get("/", { cookie: oldCookie }), rotated)).status, 302);
+});
+
+test("更换当前生效的密码哈希后旧会话立即失效", async () => {
+  const first = envWith({ APP_PASSWORD_HASH: await pbkdf2Spec(PASSWORD) });
+  const oldCookie = sessionCookie(await postAuth(PASSWORD, first));
+  const rotated = envWith({ APP_PASSWORD_HASH: await pbkdf2Spec("new-password", 1001) });
+  assert.equal((await worker.fetch(get("/", { cookie: oldCookie }), rotated)).status, 302);
+});
+
 test("APP_PASSWORD_HASH：sha256 形式可用，且无需 APP_PASSWORD", async () => {
   const env = envWith({ APP_PASSWORD_HASH: await sha256Spec(PASSWORD) });
   const ok = await postAuth(PASSWORD, env);
@@ -201,6 +226,14 @@ test("APP_PASSWORD_HASH：sha256 形式可用，且无需 APP_PASSWORD", async (
   assert.equal(ok.headers.get("location"), "/");
   const bad = await postAuth("wrong", env);
   assert.equal(bad.headers.get("location"), "/login?e=1");
+});
+
+test("公开密码哈希不能单独签发有效会话", async () => {
+  const hashSpec = await sha256Spec(PASSWORD);
+  const env = envWith({ APP_PASSWORD_HASH: hashSpec });
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const forged = "ip_routes_session=" + exp + "." + (await signFor(hashSpec, "hash:" + hashSpec, exp));
+  assert.equal((await worker.fetch(get("/", { cookie: forged }), env)).status, 302);
 });
 
 test("APP_PASSWORD_HASH：pbkdf2 形式可用", async () => {

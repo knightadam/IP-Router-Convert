@@ -1,5 +1,7 @@
-# 三选一，本地开发时复制本文件为 .dev.vars
+# 本地开发时复制本文件为 .dev.vars，并设置密码与独立的会话签名密钥
 # 1) 明文
 APP_PASSWORD=换成你的密码
 # 2) 哈希（npm run hash -- "你的密码" 生成，可安全提交）
 # APP_PASSWORD_HASH=pbkdf2:100000:xxxxxxxx:yyyyyyyy
+# 运行 npm run session-secret 生成下面的随机值；不要提交真实值
+SESSION_SECRET=换成随机会话密钥

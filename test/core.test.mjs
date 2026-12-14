@@ -71,6 +71,13 @@ test("残缺 IP 不会被误判成域名", () => {
   assert.deepEqual(norm(r.errors.map((e) => e.code)), ["BAD_HOST", "BAD_HOST", "BAD_HOST", "BAD_HOST"]);
 });
 
+test("IPv4 每段拒绝前导零，但允许规范零值", () => {
+  const r = IP.parse("00.2.3.4\n001.2.3.4\n1.02.3.4\n1.2.003.4\n1.2.3.004\n0.0.0.0\n10.20.30.40");
+  assert.deepEqual(norm(r.entries.map((e) => [e.host, e.kind])), [["0.0.0.0", "ip"], ["10.20.30.40", "ip"]]);
+  assert.equal(r.errors.length, 5);
+  assert.ok(r.errors.every((e) => e.code === "BAD_HOST"));
+});
+
 test("非法域名被拒绝", () => {
   const bad = ["example..com", "-bad.com", "bad-.com", "exa mple.com", "*", "*.", "a".repeat(64) + ".com"];
   const r = IP.parse(bad.join("\n"));
@@ -196,6 +203,15 @@ test("JSON 扁平与分组结构带 host / kind", () => {
   const grouped = norm(JSON.parse(IP.serialize(parsed, { format: "json", view: "grouped" })));
   assert.deepEqual(Object.keys(grouped), ["未分组", "香港", "日本"]);
   assert.deepEqual(grouped["日本"], [{ host: "1.2.3.4", port: 443, region: "日本", kind: "ip" }]);
+});
+
+test("JSON 分组保留原型敏感的地区名", () => {
+  const parsed = IP.parse("1.1.1.1#__proto__\n2.2.2.2#constructor");
+  const output = IP.serialize(parsed, { format: "json", view: "grouped", header: false });
+  const data = JSON.parse(output);
+  assert.deepEqual(Object.keys(data), ["__proto__", "constructor"]);
+  assert.equal(data.__proto__[0].host, "1.1.1.1");
+  assert.equal(data.constructor[0].host, "2.2.2.2");
 });
 
 test("JSON 里域名条目的 kind 是 domain", () => {
