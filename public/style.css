@@ -216,7 +216,7 @@ html[data-theme="light"] .icon-sun { display: none; }
 .card-actions { display: flex; align-items: center; gap: 8px; }
 .card-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px; }
 
-@media (min-width: 1024px) {
+@media (min-width: 1200px) {
   .layout { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 }
 
@@ -495,6 +495,13 @@ select {
 .advanced-summary:focus-visible { outline-offset: -3px; }
 .advanced-summary-note { color: var(--text-muted); }
 .advanced-body { padding: 12px; border-top: 1px solid var(--line); }
+.advanced-options[open] .advanced-body {
+  animation: advanced-panel-enter 180ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes advanced-panel-enter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .advanced-body .controls-advanced { gap: 16px 12px; }
 .header-option { display: flex; flex: 1 1 100%; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .header-option input { margin-top: 0 !important; }
@@ -672,4 +679,5 @@ body.auth-page {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 1ms !important; }
+  .advanced-options[open] .advanced-body { animation: none; }
 }
