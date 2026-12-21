@@ -515,7 +515,7 @@ select {
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 8px;
 }
 .preview-head {
   display: flex;
@@ -535,7 +535,7 @@ select {
   font-size: 13px;
 }
 .preview-actions { display: flex; gap: 8px; }
-.preview-wrap { display: flex; flex-direction: column; min-height: 320px; background: var(--field-bg); }
+.preview-wrap { display: flex; flex-direction: column; min-height: 256px; background: var(--field-bg); }
 .preview {
   flex: 1 1 auto;
   min-width: 0;
@@ -557,7 +557,7 @@ select {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 256px;
+  min-height: 208px;
   padding: 24px;
   text-align: center;
 }
