@@ -252,6 +252,76 @@ test("登录页恢复深色主题，重新输入时移除上次的错误提示",
   dom.window.close();
 });
 
+test("转换器监听 storage 事件，实时跟随登录页及其他标签页的主题切换", () => {
+  const page = boot();
+  const root = page.doc.documentElement;
+  const send = (newValue, options = {}) => {
+    page.window.dispatchEvent(new page.window.StorageEvent("storage", {
+      key: "ip-router-theme",
+      newValue,
+      storageArea: page.window.localStorage,
+      ...options,
+    }));
+  };
+
+  send("dark");
+  assert.equal(root.getAttribute("data-theme"), "dark");
+  assert.equal(page.$("themeLabel").textContent, "浅色模式");
+  assert.equal(page.$("themeToggle").getAttribute("aria-label"), "切换到浅色模式");
+  assert.equal(page.doc.querySelector('meta[name="theme-color"]').content, "#090a0c");
+
+  send("light");
+  assert.equal(root.getAttribute("data-theme"), "light");
+  assert.equal(page.$("themeLabel").textContent, "深色模式");
+  assert.equal(page.$("themeToggle").getAttribute("aria-label"), "切换到深色模式");
+  assert.equal(page.doc.querySelector('meta[name="theme-color"]').content, "#f7f8f8");
+
+  // 无关的键与 sessionStorage 的变化不应影响主题
+  send("dark", { key: "other-key" });
+  send("dark", { key: "ip-router-theme", storageArea: page.window.sessionStorage });
+  assert.equal(root.getAttribute("data-theme"), "light");
+
+  // 清空 localStorage 时回退到默认浅色
+  send("dark");
+  assert.equal(root.getAttribute("data-theme"), "dark");
+  page.window.dispatchEvent(new page.window.StorageEvent("storage", { key: null, newValue: null, storageArea: page.window.localStorage }));
+  assert.equal(root.getAttribute("data-theme"), "light");
+});
+
+test("登录页监听 storage 事件，实时跟随转换器的主题切换", () => {
+  const dom = new JSDOM(read("login.html"), { runScripts: "outside-only", url: "https://example.com/login" });
+  const { window } = dom;
+  const doc = window.document;
+  window.localStorage.setItem("ip-router-theme", "light");
+  for (const script of doc.scripts) window.eval(script.textContent);
+  const root = doc.documentElement;
+  const toggle = doc.getElementById("authThemeToggle");
+  const send = (newValue) => {
+    window.dispatchEvent(new window.StorageEvent("storage", {
+      key: "ip-router-theme",
+      newValue,
+      storageArea: window.localStorage,
+    }));
+  };
+
+  assert.equal(root.getAttribute("data-theme"), "light");
+  send("dark");
+  assert.equal(root.getAttribute("data-theme"), "dark");
+  assert.equal(toggle.getAttribute("aria-label"), "切换到浅色模式");
+  assert.equal(doc.querySelector('meta[name="theme-color"]').content, "#090a0c");
+
+  send("light");
+  assert.equal(root.getAttribute("data-theme"), "light");
+  assert.equal(toggle.getAttribute("aria-label"), "切换到深色模式");
+  assert.equal(doc.querySelector('meta[name="theme-color"]').content, "#f7f8f8");
+
+  // 登录页自身切换仍写入共享存储，供转换器跟随
+  toggle.click();
+  assert.equal(window.localStorage.getItem("ip-router-theme"), "dark");
+  assert.equal(root.getAttribute("data-theme"), "dark");
+  dom.window.close();
+});
+
 test("仅显示当前目标和文件格式可用的设置，切回 TXT 时保留设置", () => {
   const page = boot();
   const visible = (id) => !page.$(id).closest("[hidden]");

@@ -111,20 +111,45 @@
 
 <script>
   (function () {
+    var THEME_KEY = "ip-router-theme";
     var toggle = document.getElementById("authThemeToggle");
-    if (!toggle) return;
-    function syncLabel() {
-      var dark = document.documentElement.getAttribute("data-theme") === "dark";
-      toggle.setAttribute("aria-label", dark ? "切换到浅色模式" : "切换到深色模式");
+    function readTheme() {
+      try {
+        var value = window.localStorage.getItem(THEME_KEY);
+        return value === "light" || value === "dark" ? value : null;
+      } catch (err) {
+        return null;
+      }
     }
-    syncLabel();
-    toggle.addEventListener("click", function () {
-      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      try { window.localStorage.setItem("ip-router-theme", next); } catch (err) { /* 仅本次生效 */ }
+    function applyTheme(theme) {
+      var dark = theme === "dark";
+      document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      if (toggle) toggle.setAttribute("aria-label", dark ? "切换到浅色模式" : "切换到深色模式");
       var themeColor = document.querySelector('meta[name="theme-color"]');
-      if (themeColor) themeColor.setAttribute("content", next === "dark" ? "#090a0c" : "#f7f8f8");
-      syncLabel();
+      if (themeColor) themeColor.setAttribute("content", dark ? "#090a0c" : "#f7f8f8");
+    }
+    applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+    if (toggle) {
+      toggle.addEventListener("click", function () {
+        var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        try { window.localStorage.setItem(THEME_KEY, next); } catch (err) { /* 仅本次生效 */ }
+      });
+    }
+    // 其他已打开的页面（如转换器）切换主题时，通过 storage 事件实时跟随
+    window.addEventListener("storage", function (event) {
+      if (event.key !== THEME_KEY && event.key !== null) return;
+      if (event.storageArea) {
+        try {
+          if (event.storageArea !== window.localStorage) return;
+        } catch (err) {
+          return;
+        }
+      }
+      applyTheme(event.newValue === "dark" ? "dark" : "light");
+    });
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) applyTheme(readTheme() || "light");
     });
   })();
 </script>

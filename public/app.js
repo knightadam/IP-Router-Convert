@@ -130,6 +130,18 @@
     if (meta) meta.setAttribute("content", dark ? "#090a0c" : "#f7f8f8");
   }
 
+  function handleThemeStorage(event) {
+    if (event.key !== THEME_KEY && event.key !== null) return;
+    if (event.storageArea) {
+      try {
+        if (event.storageArea !== window.localStorage) return;
+      } catch (err) {
+        return;
+      }
+    }
+    applyTheme(event.newValue === "dark" ? "dark" : "light");
+  }
+
   /* ---------------- 轻提示 ---------------- */
 
   function toast(message, kind) {
@@ -883,6 +895,12 @@
       var next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
       applyTheme(next);
       writeTheme(next);
+    });
+
+    // 其他已打开的页面（如登录页）切换主题时，通过 storage 事件实时跟随
+    window.addEventListener("storage", handleThemeStorage);
+    window.addEventListener("pageshow", function (event) {
+      if (event.persisted) applyTheme(readTheme() || "light");
     });
   }
 
