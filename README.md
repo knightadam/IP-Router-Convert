@@ -156,7 +156,7 @@ IP-CIDR,198.51.100.7/32,DIRECT,no-resolve
 
 其余行为：
 
-- 未登录访问其余路径 → 302 到 `/login`；公开的只有登录页、它的样式表，以及 `/favicon.svg`、`/favicon.ico`、`/robots.txt`。
+- 未登录访问其余路径 → 302 到 `/login`；公开的只有登录页、它的样式表与界面字体 `/fonts/noto-sans-sc-ui.woff2`，以及 `/favicon.svg`、`/favicon.ico`、`/robots.txt`。
 - 提交正确密码 → 发放 `HttpOnly; SameSite=Lax; Max-Age=7d` 的会话 Cookie（https 下额外带 `Secure`），值是「过期时间 + HMAC-SHA256 签名」，无状态、无需 KV。
 - 篡改过期时间、伪造签名、用旧密码签发的会话一律无效；**改密码会让所有旧会话立即失效**。
 - 顶栏「锁定」按钮指向 `/__logout`，清 Cookie 回到登录页；本地直接打开（`file://`）时没有服务端会话，该按钮不显示，顶栏改为显示「本地模式」。

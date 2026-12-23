@@ -101,7 +101,7 @@ test("未配置 SESSION_SECRET 时失败关闭（500）", async () => {
 
 test("未登录访问受保护路径一律 302 到 /login", async () => {
   const env = makeEnv();
-  for (const path of ["/", "/index.html", "/app.js", "/core.js", "/?x=1"]) {
+  for (const path of ["/", "/index.html", "/app.js", "/core.js", "/fonts/OFL.txt", "/?x=1"]) {
     const res = await worker.fetch(get(path), env);
     assert.equal(res.status, 302, path);
     assert.equal(res.headers.get("location"), "/login", path);
@@ -109,7 +109,7 @@ test("未登录访问受保护路径一律 302 到 /login", async () => {
   }
 });
 
-test("登录页与它的样式表无需登录即可访问", async () => {
+test("登录页、样式表与界面字体无需登录即可访问", async () => {
   const env = makeEnv();
   const login = await worker.fetch(get("/login"), env);
   assert.equal(login.status, 200);
@@ -118,6 +118,10 @@ test("登录页与它的样式表无需登录即可访问", async () => {
   const css = await worker.fetch(get("/style.css"), env);
   assert.equal(css.status, 200);
   assert.equal(await css.text(), "asset:/style.css");
+
+  const font = await worker.fetch(get("/fonts/noto-sans-sc-ui.woff2"), env);
+  assert.equal(font.status, 200);
+  assert.equal(await font.text(), "asset:/fonts/noto-sans-sc-ui.woff2");
 });
 
 test("错误密码 303 回登录页并带错误标记，且不发 cookie", async () => {

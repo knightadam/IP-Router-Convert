@@ -13,6 +13,7 @@ const PUBLIC_PATHS = new Set([
   "/login",
   "/login.html",
   "/style.css",
+  "/fonts/noto-sans-sc-ui.woff2",
   "/login.css",
   "/favicon.svg",
   "/favicon.ico",
