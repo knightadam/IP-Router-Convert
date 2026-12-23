@@ -39,6 +39,7 @@ async function type(page, text) {
 test("初始态：空预览、按钮禁用、统计归零", () => {
   const page = boot();
   assert.equal(page.$("lockBtn").hidden, false);
+  assert.equal(page.$("localMode").hidden, true);
   assert.deepEqual(page.stat(), ["0", "0", "0", "0", "0", "0"]);
   assert.equal(page.$("preview").textContent, "");
   assert.equal(page.$("copyBtn").disabled, true);
@@ -49,6 +50,12 @@ test("初始态：空预览、按钮禁用、统计归零", () => {
   assert.equal(page.$("fileName").textContent, "ip-routes-flat.txt");
   assert.equal(page.$("syntaxSelect").disabled, false);
   assert.equal(page.$("jsStyleSelect").disabled, true);
+});
+
+test("锁定入口指向 Worker 的退出路由", () => {
+  const page = boot();
+  assert.equal(page.$("lockBtn").getAttribute("href"), "/__logout");
+  assert.equal(page.$("lockBtn").getAttribute("aria-label"), "锁定");
 });
 
 test("载入示例：统计与预览正确", () => {
@@ -129,6 +136,20 @@ test("非法行：面板列出行号与原因，且不影响其它行", async ()
   assert.match(rows[1], /第 2 行.*99999.*端口需在 1-65535 之间/);
   assert.match(page.$("preview").textContent, /1\.2\.3\.4:80/);
   assert.doesNotMatch(page.$("preview").textContent, /99999/);
+});
+
+test("部分无效时通过 live region 播报错误摘要", async () => {
+  const page = boot();
+  await type(page, "1.2.3.4\nnot a host\nexample.com");
+  const live = page.$("srStatus");
+  assert.equal(live.getAttribute("role"), "status");
+  assert.equal(live.getAttribute("aria-live"), "polite");
+  assert.equal(live.getAttribute("aria-atomic"), "true");
+  assert.equal(live.textContent, "有 1 条无法解析，其余 2 条照常转换");
+  await type(page, "not a host");
+  assert.equal(live.textContent, "有 1 条无法解析，没有有效地址");
+  await type(page, "1.2.3.4");
+  assert.equal(live.textContent, "");
 });
 
 test("文件头开关与 JS 风格切换生效", async () => {
@@ -255,6 +276,54 @@ test("仅显示当前目标和文件格式可用的设置，切回 TXT 时保留
   assert.equal(syntax.value, "typed_action");
 });
 
+test("去重与排序常驻，切换目标或格式不会强制展开高级选项", () => {
+  const page = boot();
+  const details = page.doc.querySelector(".advanced-options");
+  const visible = (id) => !page.$(id).closest("[hidden]");
+  assert.equal(details.open, false);
+  for (const id of ["dedupeSelect", "sortSelect"]) {
+    assert.equal(details.contains(page.$(id)), false, id);
+  }
+  page.click('[data-group="target"] button[data-value="clash"]');
+  assert.equal(details.open, false);
+  page.click('[data-group="format"] button[data-value="js"]');
+  assert.equal(details.open, false);
+  assert.equal(visible("syntaxSelect"), false);
+  assert.equal(visible("domainMatchSelect"), true);
+  assert.equal(visible("policyInput"), true);
+  assert.equal(visible("noResolveToggle"), true);
+  assert.equal(visible("jsStyleSelect"), true);
+  assert.equal(visible("headerToggle"), true);
+  page.click('[data-group="target"] button[data-value="plain"]');
+  page.click('[data-group="format"] button[data-value="json"]');
+  assert.equal(details.hidden, true);
+  for (const id of ["syntaxSelect", "typeTokenSelect", "jsStyleSelect", "domainMatchSelect", "policyInput", "noResolveToggle", "headerToggle"]) {
+    assert.equal(visible(id), false, id);
+  }
+  page.click('[data-group="format"] button[data-value="txt"]');
+  assert.equal(details.hidden, false);
+});
+
+test("高级选项折叠摘要显示当前关键设置", async () => {
+  const page = boot();
+  assert.equal(page.$("advancedSummaryNote").textContent, "行语法 ip:port#地区 · 注释 开");
+  page.click('[data-group="target"] button[data-value="clash"]');
+  assert.equal(
+    page.$("advancedSummaryNote").textContent,
+    "域名 精确 · 策略 DIRECT · no-resolve 关 · 注释 开"
+  );
+  page.$("noResolveToggle").checked = true;
+  page.$("noResolveToggle").dispatchEvent(new page.window.Event("change", { bubbles: true }));
+  assert.match(page.$("advancedSummaryNote").textContent, /no-resolve 开/);
+  page.click('[data-group="format"] button[data-value="json"]');
+  assert.equal(page.$("advancedSummaryNote").textContent, "域名 精确 · 策略 DIRECT · no-resolve 开");
+  page.click('[data-group="target"] button[data-value="v2ray"]');
+  assert.equal(page.$("advancedSummaryNote").textContent, "域名 精确 · 出站 DIRECT");
+  page.click('[data-group="target"] button[data-value="plain"]');
+  page.click('[data-group="format"] button[data-value="js"]');
+  assert.equal(page.$("advancedSummaryNote").textContent, "JS 风格 ESM · 注释 开");
+});
+
 test("逗号分隔的单行输入在界面中直接生效", async () => {
   const page = boot();
   await type(page, "1.1.1.1,2.2.2.2:80,3.3.3.3:443#香港");
@@ -275,10 +344,11 @@ function pressedValue(page, group) {
 }
 
 function uiOptions(page) {
+  const viewButton = page.doc.querySelector('#viewGroup button[data-value]');
   return {
     target: pressedValue(page, "target"),
     format: pressedValue(page, "format"),
-    view: pressedValue(page, "view"),
+    view: viewButton.disabled ? "flat" : pressedValue(page, "view"),
     syntax: page.$("syntaxSelect").value,
     jsStyle: page.$("jsStyleSelect").value,
     typeToken: page.$("typeTokenSelect").value,
@@ -358,6 +428,34 @@ test("Clash 结构化输出同样禁用视图（regression）", async () => {
   page.click('[data-group="format"] button[data-value="txt"]');
   const again = [...page.doc.querySelectorAll('[data-group="view"] button[data-value]')];
   assert.deepEqual(again.map((b) => b.disabled), [false, false]);
+});
+
+test("隐藏的地区视图不会污染 Clash/v2ray 结构化文件名与文件头", async () => {
+  const page = boot();
+  await type(page, "1.1.1.1#香港\nexample.com#日本");
+  page.click('[data-group="view"] button[data-value="grouped"]');
+  page.click('[data-group="target"] button[data-value="clash"]');
+  page.click('[data-group="format"] button[data-value="yaml"]');
+  assert.equal(pressedValue(page, "view"), "grouped");
+  assert.equal(page.$("viewGroup").closest(".control").hidden, true);
+  assert.equal(page.$("fileName").textContent, "ip-rules-clash-flat.yaml");
+  assert.match(page.$("preview").textContent, /^# ip-routes: 扁平列表 · 共 2 条\n/);
+
+  let downloaded = null;
+  const realClick = page.window.HTMLAnchorElement.prototype.click;
+  page.window.URL.createObjectURL = () => "blob:mock";
+  page.window.URL.revokeObjectURL = () => {};
+  page.window.HTMLAnchorElement.prototype.click = function () { downloaded = this.download; };
+  page.click("#downloadBtn");
+  page.window.HTMLAnchorElement.prototype.click = realClick;
+  assert.equal(downloaded, "ip-rules-clash-flat.yaml");
+
+  page.click('[data-group="format"] button[data-value="txt"]');
+  assert.equal(page.$("fileName").textContent, "ip-rules-clash-grouped.txt");
+  assert.match(page.$("preview").textContent, /^# ip-routes: 按地区分组 · 共 2 条\n/);
+  page.click('[data-group="target"] button[data-value="v2ray"]');
+  page.click('[data-group="format"] button[data-value="json"]');
+  assert.equal(page.$("fileName").textContent, "ip-rules-v2ray-flat.json");
 });
 
 test("12 种 target x format 组合的预览与 core 逐字节一致", async () => {
@@ -460,15 +558,59 @@ test("去重 + 排序 + Clash 目标三者叠加", async () => {
   assert.match(page.$("dedupeHint").textContent, /已去重 2 条，实际输出 3 条（原始 5 条）/);
 });
 
-test("本地文件不显示会话锁定入口，禁用存储时仍可切换主题和转换", () => {
+test("本地文件显示本地模式、隐藏锁定入口，禁用存储时仍可切换主题和转换", () => {
   const page = boot(new URL("index.html", dir).href);
   assert.equal(page.$("lockBtn").hidden, true);
+  assert.equal(page.$("localMode").hidden, false);
+  assert.equal(page.$("localMode").textContent, "本地模式");
   assert.equal(page.doc.documentElement.dataset.theme, "light");
   page.click("#themeToggle");
   assert.equal(page.doc.documentElement.dataset.theme, "dark");
   page.click("#loadExample");
   assert.equal(page.$("downloadBtn").disabled, false);
   page.dom.window.close();
+});
+
+test("浅深主题的文本与控件边界达到 AA 对比度", () => {
+  const css = read("style.css");
+  const luminance = (hex) => {
+    const rgb = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((value) => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+    return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  };
+  const contrast = (a, b) => {
+    const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  const tokensFor = (theme) => {
+    const block = css.match(new RegExp('html\\[data-theme="' + theme + '"\\]\\s*\\{([\\s\\S]*?)\\n\\}'))[1];
+    return Object.fromEntries([...block.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)].map((m) => [m[1], m[2]]));
+  };
+  const textPairs = [
+    ["code-subtle", "code-bg"],
+    ["code-comment", "code-bg"],
+    ["code-punct", "code-bg"],
+    ["muted", "bg"],
+    ["muted", "surface"],
+    ["muted", "surface-soft"],
+    ["rail-muted", "rail-bg"],
+  ];
+  const controlPairs = [
+    ["line-strong", "surface"],
+    ["line-strong", "surface-soft"],
+    ["line-strong", "field"],
+    ["action-text", "action-bg"],
+    ["action-bg", "code-head-bg"],
+  ];
+  for (const theme of ["light", "dark"]) {
+    const tokens = tokensFor(theme);
+    for (const [fg, bg] of textPairs) {
+      assert.ok(contrast(tokens[fg], tokens[bg]) >= 4.5, theme + " " + fg + "/" + bg + " 文本对比度不足");
+    }
+    for (const [fg, bg] of controlPairs) {
+      assert.ok(contrast(tokens[fg], tokens[bg]) >= 3, theme + " " + fg + "/" + bg + " 控件对比度不足");
+    }
+  }
 });
 
 test("页面不含外部资源与 ES module（离线 / file:// 可用）", () => {

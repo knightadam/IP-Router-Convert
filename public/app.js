@@ -11,6 +11,22 @@
   var TOAST_MS = 2400;
 
   var EMPTY_STATS = { total: 0, valid: 0, invalid: 0, withPort: 0, withRegion: 0, withIp: 0, withDomain: 0, regions: 0 };
+  var TARGET_LABEL = { plain: "纯列表", clash: "Clash", v2ray: "v2ray" };
+  var FORMAT_LABEL = { txt: "TXT", json: "JSON", yaml: "YAML", js: "JS" };
+  var DEDUPE_LABEL = { host: "按 host 去重", host_port: "按 host + 端口去重", full: "按完整记录去重" };
+  var SORT_LABEL = { host_asc: "host 升序", host_desc: "host 降序", region: "按地区排序" };
+  var SYNTAX_LABEL = {
+    ip: "仅 host",
+    ip_port: "ip:port",
+    ip_port_region: "ip:port#地区",
+    comma_line: "host, 每行",
+    comma_inline: "host, 单行",
+    typed: "TYPE,host",
+    typed_action: "TYPE,host,ACTION"
+  };
+  var TYPE_TOKEN_LABEL = { auto: "自动", DOMAIN: "DOMAIN", IP: "IP" };
+  var JS_STYLE_LABEL = { esm: "ESM", cjs: "CommonJS", global: "全局变量" };
+  var DOMAIN_MATCH_LABEL = { exact: "精确", suffix: "后缀", keyword: "关键字" };
 
   var EXAMPLE_TEXT = [
     "# 中国香港",
@@ -26,7 +42,9 @@
 
   var core = window.IPRouter;
   // 本地文件没有服务端会话，锁定链接只适用于在线部署。
-  byId("lockBtn").hidden = window.location.protocol === "file:";
+  var isLocalFile = window.location.protocol === "file:";
+  byId("lockBtn").hidden = isLocalFile;
+  byId("localMode").hidden = !isLocalFile;
 
   if (!core || typeof core.parse !== "function" || typeof core.serialize !== "function") {
     var banner = document.getElementById("errorsEmpty");
@@ -45,6 +63,7 @@
     errors: [],
     stats: EMPTY_STATS,
     output: "",
+    outputCount: 0,
     target: TARGET.PLAIN,
     format: "txt",
     view: "flat",
@@ -68,6 +87,18 @@
 
   function byId(id) {
     return document.getElementById(id);
+  }
+
+  function isViewIgnored() {
+    return state.target !== TARGET.PLAIN && state.format !== "txt";
+  }
+
+  function effectiveView() {
+    return isViewIgnored() ? "flat" : state.view;
+  }
+
+  function effectivePolicy() {
+    return state.policy.replace(/[,\r\n]+/g, "").trim() || core.DEFAULT_ACTION || "DIRECT";
   }
 
   /* ---------------- 主题 ---------------- */
@@ -122,6 +153,16 @@
     el.statInvalid.textContent = String(stats.invalid);
     el.statInvalidCell.classList.toggle("is-alert", stats.invalid > 0);
     el.clearInput.disabled = !el.input.value;
+
+    // 读数轨里的 IP / 域名占比只统计有效条目
+    var valid = stats.withIp + stats.withDomain;
+    var domainShare = valid > 0 ? Math.round((stats.withDomain / valid) * 100) : 0;
+    // 动效只走 transform：用 share 变量驱动 scaleX / translateX。
+    el.mixMeter.style.setProperty("--mix-ip-share", String(valid > 0 ? (100 - domainShare) / 100 : 0));
+    el.mixMeter.style.setProperty("--mix-domain-share", String(valid > 0 ? domainShare / 100 : 0));
+    el.railIpCount.textContent = String(stats.withIp);
+    el.railDomainCount.textContent = String(stats.withDomain);
+    el.mixMeter.setAttribute("aria-label", "有效条目中 IP " + stats.withIp + " 条，域名 " + stats.withDomain + " 条");
   }
 
   function renderErrors() {
@@ -137,6 +178,12 @@
     }
     el.errorsPanel.hidden = !hasErrors;
     el.errorsCount.textContent = String(errors.length);
+    var liveMessage = "";
+    if (hasErrors) {
+      liveMessage = "有 " + errors.length + " 条无法解析，" +
+        (state.entries.length ? "其余 " + state.entries.length + " 条照常转换" : "没有有效地址");
+    }
+    if (el.srStatus.textContent !== liveMessage) el.srStatus.textContent = liveMessage;
 
     var frag = document.createDocumentFragment();
     for (var i = 0; i < errors.length; i++) {
@@ -186,6 +233,7 @@
 
     var hasContent = entries.length > 0;
     var text = "";
+    var view = effectiveView();
 
     if (hasContent) {
       try {
@@ -194,7 +242,7 @@
           {
             target: state.target,
             format: state.format,
-            view: state.view,
+            view: view,
             syntax: state.syntax,
             typeToken: state.typeToken,
             jsStyle: state.jsStyle,
@@ -212,10 +260,26 @@
     }
 
     state.output = hasContent ? text : "";
-    el.preview.textContent = state.output;
+    state.outputCount = hasContent ? entries.length : 0;
+
+    if (hasContent) {
+      renderHighlightedCode(state.output);
+      renderCodeGutter(state.output);
+    } else {
+      el.preview.textContent = "";
+      el.codeGutter.textContent = "";
+    }
     el.preview.hidden = !hasContent;
     el.previewEmpty.hidden = hasContent;
-    el.fileName.textContent = core.fileNameFor(state.format, state.view, state.target);
+    el.codeShell.classList.toggle("is-ready", hasContent);
+    el.codeGutter.hidden = !hasContent;
+    el.preview.scrollTop = 0;
+    el.preview.scrollLeft = 0;
+    el.codeGutter.scrollTop = 0;
+    el.outputMeta.textContent = hasContent
+      ? countOutputLines(state.output) + " 行 · " + state.output.length.toLocaleString("zh-CN") + " 字符"
+      : "等待生成";
+    el.fileName.textContent = core.fileNameFor(state.format, view, state.target);
     el.copyBtn.disabled = el.downloadBtn.disabled = !hasContent || debounceTimer !== null;
     if (!hasContent) renderEmptyPreview();
 
@@ -227,6 +291,7 @@
       el.dedupeHint.textContent = "";
       el.dedupeHint.hidden = true;
     }
+    updateRouteSummary(entries.length);
   }
 
   function renderEmptyPreview() {
@@ -238,13 +303,290 @@
       el.previewDesc.textContent = "请根据输入列表下方的提示修正无效条目。";
     } else {
       el.previewTitle.textContent = "输出预览";
-      el.previewDesc.textContent = "粘贴列表或点击“载入示例”，即可查看转换结果。";
+      el.previewDesc.textContent = "解析后的路由规则会显示在这里。";
     }
   }
 
-  function showControl(field, visible) {
+  /* ---------------- 流程摘要与代码预览 ---------------- */
+
+  function updateRouteSummary(outputCount) {
+    var stats = state.stats;
+    el.routeInput.textContent = stats.total > 0 ? stats.total + " 条原始记录" : "等待清单";
+
+    var steps = [];
+    if (stats.invalid > 0) steps.push("剔除 " + stats.invalid + " 条无效");
+    if (state.dedupe !== "off" && DEDUPE_LABEL[state.dedupe]) steps.push(DEDUPE_LABEL[state.dedupe]);
+    if (state.sort !== "off" && SORT_LABEL[state.sort]) steps.push(SORT_LABEL[state.sort]);
+    el.routeClean.textContent = steps.length ? steps.join(" · ") : (stats.total > 0 ? "保持原样" : "等待输入");
+
+    var isText = state.format === "txt";
+    var viewIgnored = isViewIgnored();
+    var out = (TARGET_LABEL[state.target] || state.target) + " · " + (FORMAT_LABEL[state.format] || state.format);
+    if (!viewIgnored && state.view === "grouped") out += " · 分组视图";
+    el.routeOut.textContent = out;
+    el.routeStrip.classList.toggle("is-live", outputCount > 0);
+  }
+
+  function countOutputLines(text) {
+    if (!text) return 0;
+    var lines = text.split("\n");
+    if (lines[lines.length - 1] === "") lines.pop();
+    return lines.length;
+  }
+
+  function renderCodeGutter(text) {
+    var count = countOutputLines(text);
+    if (count === 0) {
+      el.codeGutter.textContent = "";
+      return;
+    }
+    var numbers = [];
+    for (var i = 1; i <= count; i++) numbers.push(String(i));
+    el.codeGutter.textContent = numbers.join("\n");
+  }
+
+  function appendSpan(parent, text, className) {
+    if (!text) return;
+    if (!className) {
+      parent.appendChild(document.createTextNode(text));
+      return;
+    }
+    var span = document.createElement("span");
+    span.className = className;
+    span.textContent = text;
+    parent.appendChild(span);
+  }
+
+  // 仅用文本节点拼装着色片段，保证预览的 textContent 与导出内容逐字节一致。
+  function renderHighlightedCode(text) {
+    var frag = document.createDocumentFragment();
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      highlightLine(frag, lines[i]);
+      if (i < lines.length - 1) frag.appendChild(document.createTextNode("\n"));
+    }
+    el.preview.textContent = "";
+    el.preview.appendChild(frag);
+  }
+
+  function highlightLine(frag, line) {
+    var indent = line.match(/^[ \t]*/)[0];
+    var rest = line.slice(indent.length);
+    if (!rest) return;
+
+    // 注释：// 为 JS 注释；# ip-routes: 是文件头，# 地区 是分组标题
+    if (rest.slice(0, 2) === "//") {
+      appendSpan(frag, indent, "");
+      appendSpan(frag, "//", "tok-punct");
+      appendSpan(frag, rest.slice(2), "tok-comment");
+      return;
+    }
+    if (rest.charAt(0) === "#") {
+      appendSpan(frag, indent, "");
+      appendSpan(frag, "#", "tok-punct");
+      var comment = rest.slice(1);
+      appendSpan(frag, comment, /^\s*ip-routes:/.test(comment) ? "tok-comment" : "tok-region");
+      return;
+    }
+
+    // Clash 规则行（TXT 或 YAML 列表）
+    if (state.target === TARGET.CLASH && (state.format === "txt" || state.format === "yaml")) {
+      var rule = rest.match(/^(-\s+)?((?:IP-CIDR6?|DOMAIN(?:-SUFFIX|-KEYWORD)?),.*)$/);
+      if (rule) {
+        appendSpan(frag, indent, "");
+        if (rule[1]) {
+          appendSpan(frag, "-", "tok-punct");
+          appendSpan(frag, rule[1].slice(1), "");
+        }
+        highlightClashRule(frag, rule[2]);
+        return;
+      }
+    }
+
+    if (state.target === TARGET.PLAIN && state.format === "txt") {
+      appendSpan(frag, indent, "");
+      if (rest.indexOf(",") >= 0) highlightCommaLine(frag, rest);
+      else highlightHostLine(frag, rest);
+      return;
+    }
+
+    if (state.target === TARGET.V2RAY && state.format === "txt") {
+      appendSpan(frag, indent, "");
+      var matcher = rest.match(/^(full:|domain:|keyword:)(.*)$/);
+      if (matcher) {
+        appendSpan(frag, matcher[1], "tok-type");
+        highlightHostLine(frag, matcher[2]);
+      } else {
+        highlightHostLine(frag, rest);
+      }
+      return;
+    }
+
+    if (state.format === "json" || state.format === "js") {
+      appendSpan(frag, indent, "");
+      if (state.format === "js") {
+        var wrap = rest.match(/^(export default|module\.exports =|const ipRoutes =)(\s*)(.*)$/);
+        if (wrap) {
+          appendSpan(frag, wrap[1], "tok-keyword");
+          appendSpan(frag, wrap[2], "");
+          highlightJsonLike(frag, wrap[3]);
+          return;
+        }
+      }
+      highlightJsonLike(frag, rest);
+      return;
+    }
+
+    if (state.format === "yaml") {
+      highlightYamlLine(frag, indent, rest);
+      return;
+    }
+
+    appendSpan(frag, line, "");
+  }
+
+  function highlightClashRule(frag, text) {
+    var parts = text.split(",");
+    appendSpan(frag, parts[0], "tok-type");
+    for (var i = 1; i < parts.length; i++) {
+      appendSpan(frag, ",", "tok-punct");
+      var cls = i === 1 ? "tok-host" : i === 2 ? "tok-policy" : "tok-flag";
+      appendSpan(frag, parts[i], cls);
+    }
+  }
+
+  function highlightHostLine(frag, text) {
+    var lead = text.match(/^\s*/)[0];
+    var trail = text.match(/\s*$/)[0];
+    var body = text.slice(lead.length, text.length - trail.length);
+    if (!body) {
+      appendSpan(frag, text, "");
+      return;
+    }
+    var hash = body.indexOf("#");
+    var main = hash >= 0 ? body.slice(0, hash) : body;
+    var region = hash >= 0 ? body.slice(hash) : "";
+    var colon = main.lastIndexOf(":");
+    var host = main;
+    var port = "";
+    if (colon > 0 && /^\d+$/.test(main.slice(colon + 1))) {
+      host = main.slice(0, colon);
+      port = main.slice(colon);
+    }
+    appendSpan(frag, lead, "");
+    appendSpan(frag, host, "tok-host");
+    appendSpan(frag, port, "tok-port");
+    appendSpan(frag, region, "tok-region");
+    appendSpan(frag, trail, "");
+  }
+
+  function highlightCommaLine(frag, text) {
+    var parts = text.split(",");
+    var hasType = parts.length > 1 && (parts[0] === "IP" || parts[0] === "DOMAIN");
+    var hasAction = hasType && state.syntax === "typed_action" && parts.length >= 3;
+    for (var i = 0; i < parts.length; i++) {
+      if (i > 0) appendSpan(frag, ",", "tok-punct");
+      if (i === 0 && hasType) appendSpan(frag, parts[i], "tok-type");
+      else if (hasAction && i === parts.length - 1) appendSpan(frag, parts[i], "tok-policy");
+      else highlightHostLine(frag, parts[i]);
+    }
+  }
+
+  function highlightJsonLike(frag, text) {
+    var re = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+    var last = 0;
+    var m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) appendSpan(frag, text.slice(last, m.index), "");
+      if (m[1] !== undefined) {
+        if (m[2]) {
+          appendSpan(frag, m[1], "tok-key");
+          var colon = m[2].indexOf(":");
+          appendSpan(frag, m[2].slice(0, colon), "");
+          appendSpan(frag, ":", "tok-punct");
+        } else {
+          appendSpan(frag, m[1], "tok-string");
+        }
+      } else if (m[3] !== undefined) {
+        appendSpan(frag, m[3], "tok-number");
+      } else {
+        appendSpan(frag, m[4], "tok-bool");
+      }
+      last = re.lastIndex;
+    }
+    if (last < text.length) appendSpan(frag, text.slice(last), "");
+  }
+
+  function findYamlColon(text) {
+    var quote = "";
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (quote) {
+        if (quote === "\"" && ch === "\\") { i++; continue; }
+        if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === "\"" || ch === "'") { quote = ch; continue; }
+      if (ch === ":") {
+        var next = text.charAt(i + 1);
+        return next === "" || next === " " || next === "\t" ? i : -1;
+      }
+    }
+    return -1;
+  }
+
+  function appendYamlValue(frag, text) {
+    var lead = text.match(/^[ \t]*/)[0];
+    appendSpan(frag, lead, "");
+    var value = text.slice(lead.length);
+    if (!value) return;
+    if (value.charAt(0) === '"' || value.charAt(0) === "'") {
+      highlightJsonLike(frag, value);
+    } else if (/^-?\d+(?:\.\d+)?$/.test(value)) {
+      appendSpan(frag, value, "tok-number");
+    } else if (/^(?:true|false|null)$/.test(value)) {
+      appendSpan(frag, value, "tok-bool");
+    } else {
+      appendSpan(frag, value, "tok-host");
+    }
+  }
+
+  function highlightYamlLine(frag, indent, rest) {
+    var colon = findYamlColon(rest);
+    if (colon >= 0) {
+      var left = rest.slice(0, colon);
+      var right = rest.slice(colon + 1);
+      var item = left.match(/^(-\s+)?(.*)$/);
+      appendSpan(frag, indent, "");
+      if (item[1]) {
+        appendSpan(frag, "-", "tok-punct");
+        appendSpan(frag, item[1].slice(1), "");
+      }
+      appendSpan(frag, item[2], "tok-key");
+      appendSpan(frag, ":", "tok-punct");
+      appendYamlValue(frag, right);
+      return;
+    }
+    appendSpan(frag, indent, "");
+    var dash = rest.match(/^(-\s+)(.*)$/);
+    if (dash) {
+      appendSpan(frag, "-", "tok-punct");
+      appendSpan(frag, dash[1].slice(1), "");
+      var item = dash[2];
+      // v2ray 的 ip 列表是不带引号的裸地址，整段按 host 着色，避免把 IPv4 拆成数字片段
+      if (item.charAt(0) !== '"' && item.charAt(0) !== "'" && /^[0-9A-Za-z*.:_-]+$/.test(item)) {
+        highlightHostLine(frag, item);
+      } else {
+        highlightJsonLike(frag, item);
+      }
+    } else {
+      highlightJsonLike(frag, rest);
+    }
+  }
+
+  function showOption(field, visible) {
     field.disabled = !visible;
-    field.closest(".control").hidden = !visible;
+    field.closest("[data-option]").hidden = !visible;
   }
 
   function syncControls() {
@@ -267,7 +609,7 @@
     var isV2ray = state.target === TARGET.V2RAY;
     // clash / v2ray 的结构化输出不分地区，视图对它们没有效果
     var isText = state.format === "txt";
-    var viewIgnored = !isPlain && !isText;
+    var viewIgnored = isViewIgnored();
     var typedSyntax = state.syntax === "typed" || state.syntax === "typed_action";
 
     el.syntaxSelect.value = state.syntax;
@@ -279,17 +621,41 @@
     el.headerToggle.checked = state.header;
     el.noResolveToggle.checked = state.noResolve;
 
-    showControl(el.syntaxSelect, isPlain && isText);
-    showControl(el.typeTokenSelect, isPlain && isText && typedSyntax);
-    showControl(el.jsStyleSelect, state.format === "js");
-    showControl(el.domainMatchSelect, !isPlain);
+    var showSyntax = isPlain && isText;
+    var showTypeToken = showSyntax && typedSyntax;
+    var showJsStyle = state.format === "js";
+    var showDomainMatch = !isPlain;
+    showOption(el.syntaxSelect, showSyntax);
+    showOption(el.typeTokenSelect, showTypeToken);
+    showOption(el.jsStyleSelect, showJsStyle);
+    showOption(el.domainMatchSelect, showDomainMatch);
     var hasAction = isPlain && isText && state.syntax === "typed_action";
-    showControl(el.policyInput, isClash || (isV2ray && !isText) || hasAction);
+    var showPolicy = isClash || (isV2ray && !isText) || hasAction;
+    var showNoResolve = isClash;
+    var showHeader = state.format !== "json";
+    var hasAdvanced = showSyntax || showTypeToken || showJsStyle || showDomainMatch || showPolicy || showNoResolve || showHeader;
+    showOption(el.policyInput, showPolicy);
     el.policyLabel.textContent = isClash ? "策略（第 3 列）" : isV2ray ? "出站标签 outboundTag" : "动作 ACTION";
-    showControl(el.noResolveToggle, isClash);
-    el.headerToggle.disabled = state.format === "json";
-    el.headerToggle.closest("label").hidden = el.headerToggle.disabled;
+    showOption(el.noResolveToggle, showNoResolve);
+    el.headerToggle.disabled = !showHeader;
+    el.headerToggle.closest('[data-option=\"header\"]').hidden = el.headerToggle.disabled;
     el.headerHint.hidden = !el.headerToggle.disabled;
+    el.advancedOptions.hidden = !hasAdvanced;
+    if (!hasAdvanced) el.advancedOptions.open = false;
+
+    var summary = [];
+    if (showSyntax) summary.push("行语法 " + (SYNTAX_LABEL[state.syntax] || state.syntax));
+    if (showTypeToken) summary.push("类型词 " + (TYPE_TOKEN_LABEL[state.typeToken] || state.typeToken));
+    if (showJsStyle) summary.push("JS 风格 " + (JS_STYLE_LABEL[state.jsStyle] || state.jsStyle));
+    if (showDomainMatch) summary.push("域名 " + (DOMAIN_MATCH_LABEL[state.domainMatch] || state.domainMatch));
+    if (showPolicy) {
+      summary.push((isClash ? "策略 " : isV2ray ? "出站 " : "动作 ") + effectivePolicy());
+    }
+    if (showNoResolve) summary.push("no-resolve " + (state.noResolve ? "开" : "关"));
+    if (showHeader) summary.push("注释 " + (state.header ? "开" : "关"));
+    var summaryText = summary.join(" · ");
+    el.advancedSummaryNote.textContent = summaryText;
+    el.advancedSummaryNote.title = summaryText;
 
     el.viewGroup.closest(".control").hidden = viewIgnored;
     for (var v = 0; v < el.viewButtons.length; v++) el.viewButtons[v].disabled = viewIgnored;
@@ -308,6 +674,7 @@
     if (dropHint && isText && state.view === "grouped") dropHint += "地区保留在分组标题中。";
     el.dropHint.textContent = dropHint;
     el.dropHint.hidden = dropHint === "";
+    updateRouteSummary(state.outputCount);
   }
 
   /* ---------------- 解析 ---------------- */
@@ -385,7 +752,7 @@
     var text = state.output;
     if (!text) return;
 
-    var name = core.fileNameFor(state.format, state.view, state.target);
+    var name = core.fileNameFor(state.format, effectiveView(), state.target);
     try {
       var blob = new Blob([text], { type: core.mimeFor(state.format) });
       var url = URL.createObjectURL(blob);
@@ -420,15 +787,18 @@
           if (state[key] === value) return;
 
           state[key] = value;
-          // Reveal the options introduced by a rule target or JS output.
-          if ((key === "target" && value !== TARGET.PLAIN) || (key === "format" && value === "js")) {
-            el.advancedOptions.open = true;
-          }
           syncControls();
           renderPreview();
         });
       })(groups[i]);
     }
+  }
+
+  function loadExampleData() {
+    el.input.value = EXAMPLE_TEXT;
+    reparse();
+    el.input.focus();
+    toast("已载入示例数据", "ok");
   }
 
   function bind() {
@@ -440,12 +810,10 @@
       debounceTimer = window.setTimeout(reparse, DEBOUNCE_MS);
     });
 
-    el.loadExample.addEventListener("click", function () {
-      el.input.value = EXAMPLE_TEXT;
-      reparse();
-      el.input.focus();
-      toast("已载入示例数据", "ok");
-    });
+    el.loadExample.addEventListener("click", loadExampleData);
+    el.preview.addEventListener("scroll", function () {
+      el.codeGutter.scrollTop = el.preview.scrollTop;
+    }, { passive: true });
 
     el.clearInput.addEventListener("click", function () {
       el.input.value = "";
@@ -464,11 +832,13 @@
 
     el.typeTokenSelect.addEventListener("change", function () {
       state.typeToken = el.typeTokenSelect.value;
+      syncControls();
       renderPreview();
     });
 
     el.jsStyleSelect.addEventListener("change", function () {
       state.jsStyle = el.jsStyleSelect.value;
+      syncControls();
       renderPreview();
     });
 
@@ -484,21 +854,25 @@
 
     el.domainMatchSelect.addEventListener("change", function () {
       state.domainMatch = el.domainMatchSelect.value;
+      syncControls();
       renderPreview();
     });
 
     el.policyInput.addEventListener("input", function () {
       state.policy = el.policyInput.value;
+      syncControls();
       renderPreview();
     });
 
     el.noResolveToggle.addEventListener("change", function () {
       state.noResolve = el.noResolveToggle.checked;
+      syncControls();
       renderPreview();
     });
 
     el.headerToggle.addEventListener("change", function () {
       state.header = el.headerToggle.checked;
+      syncControls();
       renderPreview();
     });
 
@@ -531,6 +905,7 @@
     el.errorsPanel = byId("errorsPanel");
     el.errorsCount = byId("errorsCount");
     el.errorsList = byId("errorsList");
+    el.srStatus = byId("srStatus");
     el.syntaxSelect = byId("syntaxSelect");
     el.typeTokenSelect = byId("typeTokenSelect");
     el.jsStyleSelect = byId("jsStyleSelect");
@@ -546,6 +921,7 @@
     el.dropHint = byId("dropHint");
     el.viewGroup = byId("viewGroup");
     el.advancedOptions = document.querySelector(".advanced-options");
+    el.advancedSummaryNote = byId("advancedSummaryNote");
     el.viewButtons = document.querySelectorAll('[data-group="view"] button[data-value]');
     el.fileName = byId("fileName");
     el.preview = byId("preview");
@@ -555,6 +931,16 @@
     el.copyBtn = byId("copyBtn");
     el.downloadBtn = byId("downloadBtn");
     el.toast = byId("toast");
+    el.mixMeter = byId("mixMeter");
+    el.railIpCount = byId("railIpCount");
+    el.railDomainCount = byId("railDomainCount");
+    el.routeStrip = byId("routeStrip");
+    el.routeInput = byId("routeInput");
+    el.routeClean = byId("routeClean");
+    el.routeOut = byId("routeOut");
+    el.codeShell = byId("codeShell");
+    el.codeGutter = byId("codeGutter");
+    el.outputMeta = byId("outputMeta");
 
     applyTheme(readTheme() || "light");
     bind();

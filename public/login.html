@@ -24,32 +24,110 @@
 </head>
 <body class="auth-page">
 
-<main class="auth">
-  <div class="auth-card">
-    <div class="brand">
-      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-        <path d="M7 11h14m-4-4 4 4-4 4M25 21H11m4-4-4 4 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<main class="auth-stage">
+  <section class="auth-visual" aria-labelledby="authHeadline">
+    <div class="brand auth-brand">
+      <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true">
+        <rect class="bm-tile" x="1" y="1" width="34" height="34" rx="10"></rect>
+        <path class="bm-a" d="M9 12h13.4M19 8.4 22.6 12 19 15.6"></path>
+        <path class="bm-b" d="M27 24H13.6M17 20.4 13.4 24 17 27.6"></path>
+        <circle class="bm-dot" cx="18" cy="18" r="1.7"></circle>
       </svg>
       <span class="brand-name">IP 路由转换</span>
     </div>
-    <div>
-      <h1 class="auth-title">输入访问密码</h1>
-      <p class="auth-desc">服务器验证通过后，即可进入转换器。</p>
+
+    <button id="authThemeToggle" class="auth-theme-toggle" type="button" aria-label="切换到深色模式" title="切换主题">
+      <svg class="icon icon-moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16.2 12.1A6.6 6.6 0 0 1 7.9 3.8a6.6 6.6 0 1 0 8.3 8.3Z"></path></svg>
+      <svg class="icon icon-sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"></circle><path d="M10 2.2v1.7M10 16.1v1.7M2.2 10h1.7M16.1 10h1.7M4.5 4.5l1.2 1.2M14.3 14.3l1.2 1.2M15.5 4.5l-1.2 1.2M5.7 14.3l-1.2 1.2"></path></svg>
+    </button>
+
+    <div class="auth-copy">
+      <p class="auth-kicker"><span class="kicker-dot" aria-hidden="true"></span>私有路由台</p>
+      <h1 class="auth-headline" id="authHeadline">先验证身份，<br>再放行数据</h1>
+      <p class="auth-lead">地址清单只在浏览器里解析和转换。访问入口由服务端密码把守，通过后会话保存在安全的 Cookie 中。</p>
     </div>
 
-    <form class="auth-form" method="POST" action="/__auth">
-      <label class="control-label" for="password">访问密码</label>
-      <input id="password" class="text-input" name="password" type="password"
-             required autofocus spellcheck="false" autocomplete="current-password"
-             aria-describedby="authHint">
-      <p id="authError" class="auth-error" role="alert" hidden>密码不正确，请重新输入。</p>
-      <button class="btn btn-primary auth-submit" type="submit">进入转换器</button>
-    </form>
+    <div class="auth-diagram" aria-hidden="true">
+      <svg viewBox="0 0 580 232" role="img" aria-label="输入地址清单转换为路由规则">
+        <text class="dg-label" x="4" y="14">输入清单</text>
+        <text class="dg-label" x="358" y="14">路由规则</text>
 
-    <p id="authHint" class="auth-foot">忘记密码时，请联系管理员或检查服务端的访问口令配置。</p>
-  </div>
+        <path class="dg-path dg-path-base" d="M216 53 C264 53 300 53 352 53"></path>
+        <path class="dg-path dg-path-orange" d="M216 119 C264 119 300 119 352 119"></path>
+        <path class="dg-path dg-path-mint" d="M216 185 C264 185 300 185 352 185"></path>
+
+        <rect class="dg-node" x="0" y="32" width="216" height="42" rx="10"></rect>
+        <rect class="dg-node" x="0" y="98" width="216" height="42" rx="10"></rect>
+        <rect class="dg-node" x="0" y="164" width="216" height="42" rx="10"></rect>
+        <text class="dg-node-text" x="15" y="58">203.0.113.10:8443</text>
+        <text class="dg-node-text" x="15" y="124">example.com:443</text>
+        <text class="dg-node-text" x="15" y="190">*.cdn.example.com</text>
+        <circle cx="196" cy="53" r="2.6" class="dg-dot-base"></circle>
+        <circle cx="196" cy="119" r="2.6" class="dg-dot-base"></circle>
+        <circle cx="196" cy="185" r="2.6" class="dg-dot-base"></circle>
+
+        <rect class="dg-out" x="352" y="33" width="224" height="40" rx="10"></rect>
+        <rect class="dg-out" x="352" y="99" width="224" height="40" rx="10"></rect>
+        <rect class="dg-out" x="352" y="165" width="224" height="40" rx="10"></rect>
+        <text class="dg-out-text" x="366" y="58">IP-CIDR,203.0.113.10/32</text>
+        <text class="dg-out-text" x="366" y="124">DOMAIN-SUFFIX,example.com</text>
+        <text class="dg-out-text" x="366" y="190">DOMAIN-SUFFIX,cdn.example.com</text>
+
+        <circle cx="282" cy="53" r="3.4" class="dg-mid dg-mid-base"></circle>
+        <circle cx="282" cy="119" r="3.4" class="dg-mid dg-mid-orange"></circle>
+        <circle cx="282" cy="185" r="3.4" class="dg-mid dg-mid-mint"></circle>
+        <circle cx="352" cy="53" r="3.2" class="dg-end-base"></circle>
+        <circle cx="352" cy="119" r="3.2" class="dg-end"></circle>
+        <circle cx="352" cy="185" r="3.2" class="dg-end-mint"></circle>
+      </svg>
+    </div>
+
+    <p class="auth-visual-foot"><span class="status-dot" aria-hidden="true"></span>密码仅用于本次提交校验。</p>
+  </section>
+
+  <section class="auth" aria-labelledby="authTitle">
+    <div class="auth-card">
+      <div class="auth-heading">
+        <h2 class="auth-title" id="authTitle">输入访问密码</h2>
+        <p class="auth-desc">服务器验证通过后，即可进入转换器。</p>
+      </div>
+
+      <form class="auth-form" method="POST" action="/__auth">
+        <label class="control-label" for="password">访问密码</label>
+        <input id="password" class="text-input" name="password" type="password"
+               required autofocus spellcheck="false" autocomplete="current-password"
+               aria-describedby="authHint">
+        <p id="authError" class="auth-error" role="alert" hidden>密码不正确，请重新输入。</p>
+        <button class="btn btn-primary auth-submit" type="submit">
+          <span>进入转换器</span>
+          <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M11 6l4 4-4 4"></path></svg>
+        </button>
+      </form>
+
+      <p id="authHint" class="auth-foot">忘记密码时，请联系管理员或检查服务端的访问口令配置。</p>
+    </div>
+  </section>
 </main>
 
+<script>
+  (function () {
+    var toggle = document.getElementById("authThemeToggle");
+    if (!toggle) return;
+    function syncLabel() {
+      var dark = document.documentElement.getAttribute("data-theme") === "dark";
+      toggle.setAttribute("aria-label", dark ? "切换到浅色模式" : "切换到深色模式");
+    }
+    syncLabel();
+    toggle.addEventListener("click", function () {
+      var next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { window.localStorage.setItem("ip-router-theme", next); } catch (err) { /* 仅本次生效 */ }
+      var themeColor = document.querySelector('meta[name="theme-color"]');
+      if (themeColor) themeColor.setAttribute("content", next === "dark" ? "#090a0c" : "#f7f8f8");
+      syncLabel();
+    });
+  })();
+</script>
 <script>
   (function () {
     if (!/(?:^|[?&])e=1(?:&|$)/.test(window.location.search)) return;
