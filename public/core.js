@@ -45,6 +45,7 @@
   var VIEW = { FLAT: "flat", GROUPED: "grouped" };
   var JS_STYLE = { ESM: "esm", CJS: "cjs", VAR: "var" };
   var UNGROUPED_LABEL = "未分组";
+  var REGION_JSON_MARK = "ip-routes-region-json:";
 
   var ERR = {
     BAD_HOST: "BAD_HOST",
@@ -175,6 +176,17 @@
         if (token === "") continue;
         if (token.charAt(0) === "#") {
           var comment = token.slice(1).trim();
+          if (comment.indexOf(REGION_JSON_MARK) === 0) {
+            try {
+              var decodedRegion = JSON.parse(comment.slice(REGION_JSON_MARK.length).trim());
+              if (decodedRegion === null || typeof decodedRegion === "string") {
+                sectionRegion = decodedRegion;
+                continue;
+              }
+            } catch (err) {
+              // Keep malformed marker text as a normal user region below.
+            }
+          }
           if (isHeaderComment(comment)) continue;
           // 分组视图把无地区条目归入「未分组」，重新导入时还原为无地区
           sectionRegion = !comment || comment === UNGROUPED_LABEL ? null : comment;
@@ -420,7 +432,7 @@
   function toTxt(entries, opts) {
     var blocks =
       opts.view === VIEW.GROUPED
-        ? groupByRegion(entries)
+        ? groupTxtByRegion(entries)
         : [{ label: null, entries: entries }];
     var body = [];
     var i;
@@ -429,14 +441,14 @@
       // 单行逗号分隔：扁平视图只有一行，分组视图每组一行
       for (i = 0; i < blocks.length; i++) {
         if (i > 0) body.push({ text: "", data: false });
-        if (blocks[i].label !== null) body.push({ text: "# " + blocks[i].label, data: false });
+        if (blocks[i].label !== null) body.push({ text: "# " + sectionLine(blocks[i].label, blocks[i].entries[0].region === null), data: false });
         body.push({ text: hostsOf(blocks[i].entries).join(","), data: true });
       }
     } else {
       for (i = 0; i < blocks.length; i++) {
         var grouped = blocks[i].label !== null;
         if (grouped && (i > 0 || opts.header)) body.push({ text: "", data: false });
-        if (grouped) body.push({ text: "# " + blocks[i].label, data: false });
+        if (grouped) body.push({ text: "# " + sectionLine(blocks[i].label, blocks[i].entries[0].region === null), data: false });
         for (var j = 0; j < blocks[i].entries.length; j++) {
           body.push({ text: lineFor(blocks[i].entries[j], opts), data: true });
         }
@@ -465,14 +477,31 @@
     return hosts;
   }
 
+  function sectionLine(label, ungrouped) {
+    return !ungrouped && (label === UNGROUPED_LABEL || label.toLowerCase().indexOf(HEADER_MARK) === 0 || label.indexOf(REGION_JSON_MARK) === 0)
+      ? REGION_JSON_MARK + " " + JSON.stringify(label)
+      : label;
+  }
+
+  function groupTxtByRegion(entries) {
+    var groups = [];
+    var byRegion = new Map();
+    for (var i = 0; i < entries.length; i++) {
+      var region = entries[i].region;
+      var group = byRegion.get(region);
+      if (!group) {
+        group = { region: region, label: region === null ? UNGROUPED_LABEL : region, entries: [] };
+        groups.push(group);
+        byRegion.set(region, group);
+      }
+      group.entries.push(entries[i]);
+    }
+    return groups;
+  }
+
   function yamlScalar(value) {
     if (typeof value === "number") return String(value);
     var s = String(value);
-    if (s === "") return '""';
-    if (/^[A-Za-z0-9_\u4e00-\u9fa5][A-Za-z0-9_.\-\/,\u4e00-\u9fa5]*$/.test(s) &&
-        !/^(true|false|null|yes|no|on|off|y|n)$/i.test(s)) {
-      return s;
-    }
     return JSON.stringify(s);
   }
 
@@ -509,7 +538,8 @@
   }
 
   function toJs(entries, opts) {
-    var body = JSON.stringify(payloadOf(entries, opts.view), null, 2);
+    var json = JSON.stringify(payloadOf(entries, opts.view), null, 2);
+    var body = json.indexOf('\"__proto__\":') >= 0 ? "JSON.parse(" + JSON.stringify(json) + ")" : json;
     var head = opts.header ? "// " + summaryLine(entries, opts) + "\n" : "";
     var decl;
     if (opts.jsStyle === JS_STYLE.CJS) decl = "module.exports = " + body + ";\n";
@@ -571,7 +601,7 @@
     for (var i = 0; i < blocks.length; i++) {
       var grouped = blocks[i].label !== null;
       if (grouped && (i > 0 || opts.header)) body.push("");
-      if (grouped) body.push("# " + blocks[i].label);
+      if (grouped) body.push("# " + sectionLine(blocks[i].label, blocks[i].entries[0].region === null));
       for (var j = 0; j < blocks[i].entries.length; j++) {
         body.push(lineFn(blocks[i].entries[j]));
       }
@@ -627,7 +657,8 @@
   }
 
   function jsWrap(payload, opts, summary) {
-    var body = JSON.stringify(payload, null, 2);
+    var json = JSON.stringify(payload, null, 2);
+    var body = json.indexOf('\"__proto__\":') >= 0 ? "JSON.parse(" + JSON.stringify(json) + ")" : json;
     var head = opts.header && summary ? "// " + summary + "\n" : "";
     if (opts.jsStyle === JS_STYLE.CJS) return head + "module.exports = " + body + ";\n";
     if (opts.jsStyle === JS_STYLE.VAR) return head + "const ipRoutes = " + body + ";\n";

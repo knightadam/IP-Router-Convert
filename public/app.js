@@ -101,6 +101,10 @@
     return state.policy.replace(/[,\r\n]+/g, "").trim() || core.DEFAULT_ACTION || "DIRECT";
   }
 
+  function effectiveJsStyle() {
+    return state.jsStyle === "global" ? "var" : state.jsStyle;
+  }
+
   /* ---------------- 主题 ---------------- */
 
   function readTheme() {
@@ -257,7 +261,7 @@
             view: view,
             syntax: state.syntax,
             typeToken: state.typeToken,
-            jsStyle: state.jsStyle,
+            jsStyle: effectiveJsStyle(),
             domainMatch: state.domainMatch,
             policy: state.policy,
             noResolve: state.noResolve,

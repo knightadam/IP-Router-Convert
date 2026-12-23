@@ -203,7 +203,7 @@ public/
   login.html    登录页
   style.css     转换器和登录页共用的响应式布局与浅色、深色主题
   app.js        交互逻辑
-  core.js       解析 + 序列化核心（window.IPRouter，可被 CommonJS 复用）
+  core.js       解析 + 序列化核心（window.IPRouter；Node ESM/CommonJS 均可导入）
   favicon.svg   站点图标
 src/
   worker.js     鉴权 Worker（密码校验、会话 Cookie、静态资源放行）

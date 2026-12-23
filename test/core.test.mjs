@@ -2,11 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
+import { spawnSync } from "node:child_process";
 
 const source = readFileSync(new URL("../public/core.js", import.meta.url), "utf8");
 const sandbox = vm.createContext({});
 vm.runInContext(source, sandbox);
 const IP = sandbox.IPRouter;
+
+test("Node.js 可通过 require 加载公共 CommonJS 核心 API", () => {
+  const result = spawnSync(process.execPath, ["-e", "const core=require('./public/core.js');if(typeof core.parse!== 'function')process.exit(2);console.log(core.parse('1.2.3.4').entries[0].host)"], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || "CommonJS require 未导出解析 API");
+  assert.equal(result.stdout.trim(), "1.2.3.4");
+});
+
+test("Node.js 可通过 ESM 导入公共核心 API", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", "import core from './public/core.js';console.log(core.parse('1.2.3.4').entries[0].host)"], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr || "ESM import 未导出解析 API");
+  assert.equal(result.stdout.trim(), "1.2.3.4");
+});
 
 // core.js 在 vm 里执行，产出对象属于另一个 realm，严格比较前先归一化
 const norm = (value) => JSON.parse(JSON.stringify(value));
@@ -225,11 +238,11 @@ test("YAML 扁平与分组输出", () => {
   const parsed = IP.parse("1.2.3.4\nexample.com:443#香港");
   assert.equal(
     IP.serialize(parsed, { format: "yaml", view: "flat", header: false }),
-    "- host: 1.2.3.4\n  kind: ip\n- host: example.com\n  port: 443\n  region: 香港\n  kind: domain\n"
+    "- host: \"1.2.3.4\"\n  kind: \"ip\"\n- host: \"example.com\"\n  port: 443\n  region: \"香港\"\n  kind: \"domain\"\n"
   );
   assert.equal(
     IP.serialize(parsed, { format: "yaml", view: "grouped", header: false }),
-    "未分组:\n  - host: 1.2.3.4\n    kind: ip\n\n香港:\n  - host: example.com\n    port: 443\n    region: 香港\n    kind: domain\n"
+    "\"未分组\":\n  - host: \"1.2.3.4\"\n    kind: \"ip\"\n\n\"香港\":\n  - host: \"example.com\"\n    port: 443\n    region: \"香港\"\n    kind: \"domain\"\n"
   );
 });
 
@@ -407,7 +420,7 @@ test("Clash YAML 输出 rules 块，规则串不加引号", () => {
   const parsed = IP.parse(ROUTE_DATA);
   assert.equal(
     IP.serialize(parsed, { target: "clash", format: "yaml", header: false }),
-    "rules:\n  - IP-CIDR,203.0.113.10/32,DIRECT\n  - DOMAIN,example.com,DIRECT\n  - DOMAIN-SUFFIX,cdn.example.com,DIRECT\n  - IP-CIDR,198.51.100.7/32,DIRECT\n"
+    "rules:\n  - \"IP-CIDR,203.0.113.10/32,DIRECT\"\n  - \"DOMAIN,example.com,DIRECT\"\n  - \"DOMAIN-SUFFIX,cdn.example.com,DIRECT\"\n  - \"IP-CIDR,198.51.100.7/32,DIRECT\"\n"
   );
 });
 
@@ -456,8 +469,16 @@ test("v2ray YAML 输出 routing 结构", () => {
   const out = IP.serialize(parsed, { target: "v2ray", format: "yaml", header: false });
   assert.match(out, /^routing:\n  rules:\n/);
   assert.match(out, /- "full:example\.com"/);
-  assert.match(out, /outboundTag: DIRECT/);
-  assert.match(out, /- 203\.0\.113\.10/);
+  assert.match(out, /outboundTag: "DIRECT"/);
+  assert.match(out, /- "203\.0\.113\.10"/);
+});
+
+test("YAML 将看似数字的 host、地区和 outboundTag 保持字符串", () => {
+  const scalarYaml = IP.serialize(IP.parse("1e3#123"), { format: "yaml", header: false });
+  assert.match(scalarYaml, /host: "1e3"/);
+  assert.match(scalarYaml, /region: "123"/);
+  const routeYaml = IP.serialize(IP.parse("1.2.3.4"), { target: "v2ray", format: "yaml", policy: "123", header: false });
+  assert.match(routeYaml, /outboundTag: "123"/);
 });
 
 test("策略词同时作用于 Clash POLICY 与 v2ray outboundTag", () => {
@@ -513,6 +534,28 @@ test("默认目标仍是纯列表，未受新目标影响", () => {
       assert.equal(IP.serialize(IP.parse(""), { target, format }), "", target + "/" + format + " 空输入应为空串");
     }
   }
+});
+
+test("JS 分组导出保留 __proto__ 地区数据", () => {
+  const parsed = IP.parse("1.2.3.4#__proto__");
+  for (const jsStyle of ["esm", "cjs", "var"]) {
+    const output = IP.serialize(parsed, { format: "js", view: "grouped", jsStyle, header: false });
+    const sandbox = { module: { exports: undefined } };
+    vm.runInNewContext(jsStyle === "esm" ? output.replace(/^export default /, "globalThis.result = ") :
+      jsStyle === "cjs" ? output : output.replace(/^const ipRoutes = /, "globalThis.result = "), sandbox);
+    const actual = jsStyle === "cjs" ? sandbox.module.exports : sandbox.result;
+    assert.deepEqual(JSON.parse(JSON.stringify(actual)), JSON.parse('{"__proto__":[{"host":"1.2.3.4","region":"__proto__","kind":"ip"}]}'), jsStyle);
+  }
+});
+
+test("分组 TXT 往返区分无地区与保留字地区", () => {
+  for (const region of ["未分组", "ip-routes: custom"]) {
+    const input = IP.parse("1.2.3.4#" + region);
+    const output = IP.serialize(input, { format: "txt", view: "grouped", syntax: "ip_port", header: false });
+    assert.equal(IP.parse(output).entries[0].region, region);
+  }
+  const ungrouped = IP.serialize(IP.parse("1.2.3.4"), { format: "txt", view: "grouped", header: false });
+  assert.equal(IP.parse(ungrouped).entries[0].region, null);
 });
 
 test("去重（按 host）：忽略端口与地区，域名大小写不敏感", () => {

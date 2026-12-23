@@ -170,6 +170,16 @@ test("文件头开关与 JS 风格切换生效", async () => {
   assert.match(page.$("preview").textContent, /^\/\/ ip-routes:.*\nmodule\.exports = \[/s);
 });
 
+test("JS 全局变量选项生成经典脚本声明", async () => {
+  const page = boot();
+  await type(page, "1.1.1.1");
+  page.click('[data-group="format"] button[data-value="js"]');
+  const style = page.$("jsStyleSelect");
+  style.value = "global";
+  style.dispatchEvent(new page.window.Event("change", { bubbles: true }));
+  assert.match(page.$("preview").textContent, /\nconst ipRoutes = /);
+});
+
 test("复制写入剪贴板并提示", async () => {
   const page = boot();
   await type(page, "1.1.1.1");
